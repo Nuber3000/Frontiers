@@ -59,7 +59,7 @@ def run():
                 page.wait_for_function("() => musicElements[0]?.currentTime > .1", timeout=15000)
                 assert page.evaluate("musicElements[0].loop && musicElements[0].duration > 700")
                 expect(page.locator("#music-volume")).to_have_value("20")
-                expect(page.locator("#sound-enabled")).not_to_be_checked()
+                expect(page.locator("#effects-mute")).to_have_attribute("aria-pressed", "true")
 
                 def volume(value):
                     page.locator("#music-volume").evaluate(
@@ -72,6 +72,13 @@ def run():
                 page.locator("#sound-volume").evaluate(
                     "e=>{e.value=0;e.dispatchEvent(new Event('input'));}")
                 assert not page.evaluate("musicElements[0].paused"), "Effect volume muted music"
+                page.locator("#music-mute").click()
+                expect(page.locator("#music-mute")).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#music-volume")).to_have_value("40")
+                assert page.evaluate("musicElements[0].paused")
+                page.locator("#music-mute").click()
+                page.wait_for_function("() => !musicElements[0].paused")
+                expect(page.locator("#music-volume")).to_have_value("40")
                 volume(0)
                 assert page.evaluate("musicElements[0].paused")
                 page.reload()

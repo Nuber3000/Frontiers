@@ -70,7 +70,7 @@ class Game:
         for side, player in enumerate(game.players):
             if LEADERS[player.leader].get("passive"):
                 player.leader_used = True
-            if player.leader == "shiron_nullify":
+            if player.leader == "shiron_nullify" and not LEADERS[game.players[1 - side].leader].get("passive"):
                 game.players[1 - side].leader_blocked = True
         for player, keys in zip(game.players, decks):
             player.deck = [game._new_card(key) for key in keys]

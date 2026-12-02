@@ -10,6 +10,12 @@ from frontiers.models import CardInstance, MatchPlayer, PlacedCard
 
 
 LESSONS = {
+    "mulligan": {
+        "title": "Замена начальной руки",
+        "description": "В начале матча вы получаете 10 карт. До первого хода можно заменить до двух карт, которые не подходят вашему плану.",
+        "steps": [("Выберите одну или две карты для замены и подтвердите выбор.", "mulligan", None)],
+        "summary": "Выбранные карты заменены картами из колоды. Теперь можно перейти к розыгрышу карт на столе.",
+    },
     "rows": {
         "title": "Ряды и сила",
         "description": "Сила ваших отрядов складывается. Каждый отряд занимает разрешённую боевую линию.",
@@ -71,6 +77,7 @@ def _game(lesson: str, names=None) -> Game:
         return [CardInstance(f"{side}-{zone}-{index}", key) for index, key in enumerate(keys)]
 
     hands = {
+        "mulligan": ["knight", "scout", "catapult", "blue_guard", "field_medic", "frost", "clear", "horn", "crossbow", "knight"],
         "rows": ["knight", "scout", "clear"],
         "weather": ["frost", "clear"],
         "boosts": ["catapult", "catapult", "horn", "clear"],
@@ -79,6 +86,7 @@ def _game(lesson: str, names=None) -> Game:
     }
     game.players[0].hand = cards(0, "hand", hands[lesson])
     boards = {
+        "mulligan": ([], []),
         "rows": ([], ["knight"]),
         "weather": (["knight"], ["knight", "regent", "watchman"]),
         "boosts": ([], ["knight"]),
@@ -88,6 +96,11 @@ def _game(lesson: str, names=None) -> Game:
     for side, keys in enumerate(boards[lesson]):
         game.players[side].board = [PlacedCard(card, CATALOG[card.key].rows[0])
                                     for card in cards(side, "board", keys)]
+    if lesson == "mulligan":
+        game.phase = "mulligan"
+        game.players[0].mulligan_done = False
+        game.players[1].passed = False
+        game.players[0].deck = cards(0, "deck", ["blue_guard", "scout", "knight", "catapult", "field_medic"] * 2)
     if lesson == "abilities":
         game.players[0].deck = cards(0, "deck", ["knight", "scout"])
         game.players[0].discard = cards(0, "discard", ["blue_guard", "regent"])
@@ -106,6 +119,8 @@ def replay(lesson: str, actions: list[dict], names=None) -> dict:
     game = _game(lesson, names)
     for index, action in enumerate(actions):
         instruction, kind, key = steps[index]
+        if kind == "mulligan" and not 1 <= len(action.get("card_ids", [])) <= 2:
+            raise RuleError(instruction)
         available = game.players[0].hand + game.players[0].discard
         chosen = next((card for card in available if card.id == action.get("card_id")), None)
         wrong_row = key == "horn" and action.get("row") != Row.SIEGE.value
@@ -151,6 +166,8 @@ class LocalTutorial:
             game["moves"] = [move for move in game["moves"] if move["type"] == kind
                              and (key is None or move.get("card_id") in ids)
                              and (key != "horn" or move.get("row") == "siege")]
+        if self.lesson == "mulligan" and not result["complete"]:
+            game["moves"] = [{"type": "mulligan", "card_ids": [game["players"][0]["hand"][0]["id"]]}]
         return {
             "code": f"tutorial-{self.run_id}", "me": 0, "revision": len(self.actions),
             "my_deck": list(STARTER_DECK), "my_leader": "sun",

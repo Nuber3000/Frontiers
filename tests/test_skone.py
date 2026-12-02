@@ -103,13 +103,17 @@ class SkoneTests(unittest.TestCase):
         game.players[0].leader_blocked = True
         self.assertEqual(game.strengths(0)[odd.id], 2)
 
-    def test_nullifier_blocks_resilience_and_active_leaders(self):
+    def test_nullifier_preserves_resilience_and_blocks_active_leaders(self):
         for key in LEADERS:
             if LEADERS[key]["faction"] != "skone":
                 continue
             game = Game.create(["A", "B"], [list(SKONE_DECK), list(SHIRON_DECK)], [key, "shiron_nullify"], seed=4)
             game.phase, game.turn = "playing", 0
-            self.assertTrue(game.players[0].leader_blocked)
+            self.assertEqual(game.players[0].leader_blocked, not LEADERS[key].get("passive", False))
+            if key == "skone_resilience":
+                card = put(game, 0, "knight")
+                game.weather.append(WeatherEffect(1, "frost"))
+                self.assertEqual(game.strengths(0)[card.id], (CATALOG[card.key].strength + 1) // 2)
             self.assertFalse(any(m["type"] == "leader" for m in game.legal_moves(0)))
             with self.assertRaises(RuleError):
                 self.leader(game, Row.MELEE)

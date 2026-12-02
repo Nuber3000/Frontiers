@@ -244,7 +244,7 @@ window.FrontiersTutorial = class {
     const dialogs = [...document.querySelectorAll("dialog[open]")];
     const modal = dialogs.at(-1);
     // Keep guidance in the same top layer as the regular target-choice dialogs.
-    const supported = modal?.id === "leader-dialog" || modal?.id === "choice-dialog";
+    const supported = modal?.id === "leader-dialog" || modal?.id === "choice-dialog" || modal?.id === "mulligan-dialog";
     guide.hidden = !!modal && !supported;
     if (guide.hidden) return;
     const parent = supported ? modal : document.getElementById("room");
@@ -252,7 +252,11 @@ window.FrontiersTutorial = class {
     let target = null;
     let instruction = this.state.instruction;
     const move = this.game.moves[0];
-    if (modal?.id === "leader-dialog") {
+    if (modal?.id === "mulligan-dialog") {
+      const chosen = document.querySelector("#mulligan-cards .card.selected");
+      target = document.getElementById(chosen ? "mulligan-button" : "mulligan-select");
+      instruction = chosen ? "Подтвердите замену выбранных карт кнопкой внизу окна." : "Нажмите «Выбрать для замены», чтобы заменить карту. Можно выбрать до двух карт.";
+    } else if (modal?.id === "leader-dialog") {
       target = document.getElementById("leader-apply");
       instruction = "Нажмите «Применить», чтобы использовать способность лидера.";
     } else if (modal?.id === "choice-dialog") {

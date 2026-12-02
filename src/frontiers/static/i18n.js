@@ -2,6 +2,26 @@
 
 window.FrontiersI18n = (() => {
   const english = Object.freeze({
+  "Первый раунд": "First round",
+  "Я хожу первым": "I go first",
+  "Соперник ходит первым": "Opponent goes first",
+  "Ваша фракция позволяет выбрать первый ход. После выбора вы сможете заменить карты начальной руки.": "Your faction lets you choose who goes first. Afterwards, you can replace cards in your opening hand.",
+  "Первым ходите вы · Изменить": "You go first · Change",
+  "Первым ходит соперник · Изменить": "Opponent goes first · Change",
+  "Способность фракции": "Faction ability",
+  "Замена начальной руки": "Opening hand swap",
+  "В начале матча вы получаете 10 карт. До первого хода можно заменить до двух карт, которые не подходят вашему плану.": "At the start of the match you receive 10 cards. Before your first turn, you may replace up to two cards that do not fit your plan.",
+  "Выберите одну или две карты для замены и подтвердите выбор.": "Select one or two cards to replace and confirm your choice.",
+  "Выбранные карты заменены картами из колоды. Теперь можно перейти к розыгрышу карт на столе.": "The selected cards have been replaced with cards from your deck. You can now move on to playing cards on the board.",
+  "Подтвердите замену выбранных карт кнопкой внизу окна.": "Confirm the selected replacements using the button at the bottom.",
+  "Нажмите «Выбрать для замены», чтобы заменить карту. Можно выбрать до двух карт.": "Press Select for swap to replace a card. You can select up to two cards.",
+  "Эффекты": "Effects",
+  "Включить эффекты": "Unmute effects",
+  "Выключить эффекты": "Mute effects",
+  "Включить музыку": "Unmute music",
+  "Выключить музыку": "Mute music",
+  "Посмотреть вторую форму": "View second form",
+  "Вернуться к исходной карте": "Back to original card",
   "Начать обучение": "Start tutorial",
   "Добро пожаловать в Frontiers": "Welcome to Frontiers",
   "Пройдите обучение: соберите первую колоду и познакомьтесь с основными механиками на игровом столе.": "Take the tutorial: build your first deck and learn the core mechanics on the game board.",
@@ -112,7 +132,7 @@ window.FrontiersI18n = (() => {
   "Осталось выбрать: {0}": "Choices remaining: {0}",
   "Способность лидера восстанавливается каждый раунд. Один случайный собственный отряд, включая героя, остаётся на следующий раунд. Все шпионы, попавшие на вашу сторону, немедленно казнятся. Удул Сурэг не может брать, разыгрывать или выбирать шпионов для своих способностей.": "Your leader ability refreshes each round. One random friendly unit stays on the battlefield for the next round; heroes can also be selected. All spies that enter your side of the battlefield are executed immediately. Udul Sureg cannot take or play spies, or select them for its abilities.",
   "Бесчисленная орда орков из перенаселённого мира. Гаур, шаман четвёртого поколения, ведёт её через порталы к новым войнам.": "A countless horde of orcs from an overcrowded world. Gaur, a fourth-generation shaman, leads them through portals to new wars.",
-  "Призывает из вашей колоды два случайных отряда или героя прямо на поле. Их способности срабатывают.": "Summons two random units or heroes from your deck directly onto the battlefield. Their abilities trigger.",
+  "Призывает из вашей колоды две случайные карты прямо на поле.": "Summons two random cards from your deck directly onto the battlefield.",
   "Выберите любую погодную карту из своей колоды и немедленно сыграйте её.": "Choose any weather card from your deck and play it immediately.",
   "Выберите две карты из своей руки и сбросьте их в отбой, затем возьмите одну карту по выбору из своей колоды.": "Choose and discard two cards from your hand, then take one card of your choice from your deck.",
   "Верните один выбранный отряд из своего отбоя прямо на поле. Герои и шпионы недоступны. Способности отряда срабатывают.": "Return one unit of your choice from your discard pile directly to the board. Heroes and spies cannot be selected. The unit's abilities trigger.",
@@ -211,7 +231,7 @@ window.FrontiersI18n = (() => {
   "Обращает Берсерков своего ряда во вторую форму.": "Transforms the Berserkers in its row into their second form.",
   "Мухомор обращает отряд во вторую форму. Превращение сохраняется.": "Fly Agaric transforms this unit into its second form. The transformation persists.",
   "Невосприимчив к погоде. При Шторме удваивает свою силу. Складывается с усилением ряда.": "Immune to weather. Its strength doubles while Storm is active. This effect stacks with row boosts.",
-  "При уходе в сброс призывает новый отряд. В конце раунда — к следующему раунду.": "Summons a new unit when sent to the discard pile. If this happens at the end of a round, the new unit enters play for the next round.",
+  "При уходе в сброс призывает отряд.": "Summons a unit when sent to the discard pile.",
   "Казнит сильнейшие рукопашные отряды соперника, если сила его ряда не меньше 10.": "Destroys the strongest enemy melee units if their row has at least 10 strength.",
   "Казнит сильнейшие дальнобойные отряды соперника, если сила его ряда не меньше 10.": "Destroys the strongest enemy ranged units if their row has at least 10 strength.",
   "Казнит сильнейшие осадные отряды соперника, если сила его ряда не меньше 10.": "Destroys the strongest enemy siege units if their row has at least 10 strength.",
@@ -579,7 +599,7 @@ window.FrontiersI18n = (() => {
   "Накладывает Ливень на осадные линии обоих игроков.": "Applies Rain to both siege rows.",
   "Показывает вам три случайные карты из руки противника или всю руку, если карт меньше трёх.": "Reveals three random cards from your opponent’s hand, or the entire hand if it contains fewer than three.",
   "Натиск Империи": "Imperial Onslaught",
-  "Пассивно запрещает использование способности вражеского лидера с начала матча.": "Passively disables the opposing leader’s ability from the start of the match.",
+  "Пассивно блокирует активную способность вражеского лидера с начала матча. Пассивные способности не блокируются.": "Passively blocks the opposing leader’s active ability from the start of the match. Passive abilities are unaffected.",
   "Позволяет выбрать обычный отряд из отбоя соперника и взять его в руку. Герои недоступны.": "Choose a non-hero unit from your opponent’s discard pile and take it into your hand.",
   "Северная стойкость": "Northern Resilience",
   "Пассивно: в плохую погоду ваши обычные отряды сохраняют половину базовой силы с округлением вверх. Усиления применяются после погоды.": "Passive: in bad weather, your non-hero units retain half their base strength, rounded up. Boosts apply after weather effects.",
@@ -778,7 +798,7 @@ window.FrontiersI18n = (() => {
     button.textContent = language === "ru" ? "EN" : "RU";
     const label = language === "ru" ? "Switch to English" : "Переключить на русский";
     button.setAttribute("aria-label", label);
-    button.title = label;
+    button.dataset.tooltip = label;
   }
 
   function toggle() {

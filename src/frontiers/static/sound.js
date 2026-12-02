@@ -5,7 +5,7 @@ window.FrontiersAudio = (() => {
   const outputGain = .35 * 1.3 * 2;
   const musicGain = .25;
   let enabled = true, volume = .25, context = null, master = null, noiseBuffer = null;
-  let musicVolume = .2, music = null, musicUnlocked = false, musicStarting = false;
+  let musicEnabled = true, musicVolume = .2, music = null, musicUnlocked = false, musicStarting = false;
   let fireBuffer = null, fireLoading = null, fireLevel = 0, nextFireAttempt = 0;
   let lastMatch = null, lastVersion = -1, resultPending = null;
   let audioEpoch = 0;
@@ -16,12 +16,13 @@ window.FrontiersAudio = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (typeof saved?.enabled === "boolean") enabled = saved.enabled;
+    if (typeof saved?.musicEnabled === "boolean") musicEnabled = saved.musicEnabled;
     if (Number.isFinite(saved?.volume)) volume = Math.max(0, Math.min(1, saved.volume));
     if (Number.isFinite(saved?.musicVolume)) musicVolume = Math.max(0, Math.min(1, saved.musicVolume));
   } catch {}
 
   function syncMusic() {
-    if (!musicUnlocked || !musicVolume || document.hidden) { music?.pause(); return; }
+    if (!musicUnlocked || !musicEnabled || !musicVolume || document.hidden) { music?.pause(); return; }
     if (!music) {
       // Stream long music instead of decoding the entire track into an AudioBuffer.
       music = new Audio("/static/audio/music-background.ogg");
@@ -32,7 +33,7 @@ window.FrontiersAudio = (() => {
     if (!music.paused || musicStarting) return;
     musicStarting = true;
     music.play().then(() => {
-      if (!musicVolume || document.hidden) music.pause();
+      if (!musicEnabled || !musicVolume || document.hidden) music.pause();
     }).catch(() => {}).finally(() => { musicStarting = false; });
   }
 
@@ -71,7 +72,7 @@ window.FrontiersAudio = (() => {
   });
 
   function save() {
-    try { localStorage.setItem(storageKey, JSON.stringify({enabled, volume, musicVolume})); } catch {}
+    try { localStorage.setItem(storageKey, JSON.stringify({enabled, volume, musicEnabled, musicVolume})); } catch {}
     if (master) master.gain.setTargetAtTime(enabled ? volume * outputGain : 0, context.currentTime, .015);
     if (!enabled || !volume) stop();
     syncMusic();
@@ -269,10 +270,19 @@ window.FrontiersAudio = (() => {
     const button = document.getElementById("sound-button");
     if (!button) return;
     const {t} = window.FrontiersI18n;
-    button.title = t("Настройки звука");
+    button.dataset.tooltip = t("Настройки звука");
     button.setAttribute("aria-label", t("Настройки звука"));
-    button.dataset.muted = String((!enabled || !volume) && !musicVolume);
-    document.getElementById("sound-enabled").checked = enabled;
+    button.dataset.muted = String((!enabled || !volume) && (!musicEnabled || !musicVolume));
+    for (const [id, muted, label] of [
+      ["effects-mute", !enabled || !volume, !enabled || !volume ? "Включить эффекты" : "Выключить эффекты"],
+      ["music-mute", !musicEnabled || !musicVolume, !musicEnabled || !musicVolume ? "Включить музыку" : "Выключить музыку"],
+    ]) {
+      const toggle = document.getElementById(id);
+      toggle.setAttribute("aria-pressed", String(muted));
+      toggle.setAttribute("aria-label", t(label)); toggle.dataset.tooltip = t(label);
+      toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 8H2v8h4l5 4Z"/>'
+        + (muted ? '<path d="m15 8 7 8m0-8-7 8M2 2l20 20"/>' : '<path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>') + '</svg>';
+    }
     document.getElementById("sound-volume").value = Math.round(volume * 100);
     document.getElementById("sound-level").textContent = `${Math.round(volume * 100)}%`;
     document.getElementById("music-volume").value = Math.round(musicVolume * 100);
@@ -282,14 +292,21 @@ window.FrontiersAudio = (() => {
     const dialog = document.getElementById("sound-dialog");
     document.getElementById("sound-button").addEventListener("click", () => { syncControls(); dialog.showModal(); });
     document.getElementById("sound-close").addEventListener("click", () => dialog.close());
-    document.getElementById("sound-enabled").addEventListener("change", event => {
-      enabled = event.target.checked; save(); unlock();
+    document.getElementById("effects-mute").addEventListener("click", () => {
+      if (!enabled || !volume) { enabled = true; if (!volume) volume = .25; }
+      else enabled = false;
+      save(); unlock();
+    });
+    document.getElementById("music-mute").addEventListener("click", () => {
+      if (!musicEnabled || !musicVolume) { musicEnabled = true; if (!musicVolume) musicVolume = .2; }
+      else musicEnabled = false;
+      save(); unlock();
     });
     document.getElementById("sound-volume").addEventListener("input", event => {
-      volume = Number(event.target.value) / 100; save(); unlock();
+      volume = Number(event.target.value) / 100; if (volume) enabled = true; save(); unlock();
     });
     document.getElementById("music-volume").addEventListener("input", event => {
-      musicVolume = Number(event.target.value) / 100; save(); unlock();
+      musicVolume = Number(event.target.value) / 100; if (musicVolume) musicEnabled = true; save(); unlock();
     });
     document.getElementById("sound-preview").addEventListener("click", () => {
       unlock();

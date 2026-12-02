@@ -31,7 +31,7 @@ class TutorialTests(unittest.TestCase):
         return result["state"]
 
     def test_each_lesson_uses_real_rules_and_finishes_locally(self):
-        self.assertEqual(len(self.dispatch(type="tutorial-list")["lessons"]), 5)
+        self.assertEqual(len(self.dispatch(type="tutorial-list")["lessons"]), 6)
         for lesson in LESSONS:
             with self.subTest(lesson=lesson):
                 state = self.start(lesson)
@@ -48,7 +48,11 @@ class TutorialTests(unittest.TestCase):
                 self.assertEqual(state["tutorial"]["step"], len(LESSONS[lesson]["steps"]))
                 self.assertEqual(state["game"]["moves"], [])
                 players = state["game"]["players"]
-                if lesson == "rows":
+                if lesson == "mulligan":
+                    self.assertEqual(state["game"]["phase"], "playing")
+                    self.assertEqual(len(players[0]["hand"]), 10)
+                    self.assertTrue(players[0]["mulligan_done"])
+                elif lesson == "rows":
                     self.assertEqual(players[0]["score"], 9)
                 elif lesson == "weather":
                     self.assertFalse(state["game"]["weather"])
@@ -64,6 +68,19 @@ class TutorialTests(unittest.TestCase):
                     self.assertEqual(players[0]["lives"], 1)
                     self.assertEqual(len(players[0]["hand"]), 3)
                     self.assertEqual(state["game"]["round"], 2)
+
+    def test_mulligan_requires_a_real_replacement(self):
+        state = self.start("mulligan")
+        before = {card["id"] for card in state["game"]["players"][0]["hand"]}
+        rejected = self.dispatch(type="action", action={"type":"mulligan","card_ids":[]}, version=0)
+        self.assertIn("error", rejected)
+        self.assertEqual(self.match.tutorial.view()["tutorial"]["step"], 0)
+        selected = state["game"]["players"][0]["hand"][0]["id"]
+        result = self.advance(state)
+        after = {card["id"] for card in result["game"]["players"][0]["hand"]}
+        self.assertNotIn(selected, after)
+        self.assertEqual(len(before - after), 1)
+        self.assertEqual(len(after - before), 1)
 
     def test_invalid_stale_and_duplicate_actions_preserve_progress(self):
         state = self.start("rows")

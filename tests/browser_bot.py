@@ -59,7 +59,7 @@ def run(channel, language, difficulty="normal", faction="burgundy"):
                 if language == "en":
                     page.locator("#language-button").click()
                     expect(page.locator("html")).to_have_attribute("lang", "en")
-                    expect(page.locator("#play-bot")).to_have_text("Play against bot")
+                    expect(page.locator("#play-bot")).to_have_text("Play against a bot")
                 page.locator("#player-name").fill("Тест")
                 page.locator("#play-bot").click()
                 page.locator("#tutorial-offer-later").click()
@@ -98,6 +98,9 @@ def run(channel, language, difficulty="normal", faction="burgundy"):
                 context.set_offline(True)
                 page.locator("#faction-select").select_option(faction)
                 page.locator("#ready-button").click()
+                page.locator("#starter-dialog[open], #mulligan-dialog[open]").first.wait_for()
+                if page.locator("#starter-dialog").is_visible():
+                    page.locator("#starter-opponent").click()
                 page.locator("#mulligan-button").click()
                 for _ in range(3):
                     page.locator("#pass-button:enabled, #result-dialog[open]").first.wait_for(timeout=20000)
@@ -109,6 +112,9 @@ def run(channel, language, difficulty="normal", faction="burgundy"):
                     assert page.locator("#result-title").inner_text() in {"Victory!", "Defeat", "Draw"}
                 page.locator("#result-continue").click()
                 page.locator("#ready-button").click()
+                page.locator("#starter-dialog[open], #mulligan-dialog[open]").first.wait_for()
+                if page.locator("#starter-dialog").is_visible():
+                    page.locator("#starter-me").click()
                 expect(page.locator("#mulligan-dialog")).to_be_visible()
                 assert not online_requests, online_requests
                 assert not web_sockets, web_sockets

@@ -30,6 +30,7 @@ class ShironTests(unittest.TestCase):
     def test_amber_and_ruby_resurrect_normal_units(self):
         for key in ("shiron_amber", "shiron_ruby"):
             with self.subTest(key=key):
+                self.assertEqual(CATALOG[key].strength, 3)
                 game = fixture([key], ["knight"], "shiron_rain")
                 target = game._new_card("shiron_eck")
                 game.players[0].discard.append(target)
@@ -46,11 +47,11 @@ class ShironTests(unittest.TestCase):
         ally = put(game, 0, "shiron_ruby")
         hero = put(game, 0, "shiron_regent")
         game = play(game, 0, "shiron_sorceress")
-        self.assertEqual(game.strengths(0)[ally.id], 12)
+        self.assertEqual(game.strengths(0)[ally.id], 6)
         self.assertEqual(game.strengths(0)[hero.id], 10)
         self.assertEqual(next(game.strengths(0)[item.card.id] for item in game.players[0].board if item.card.key == "shiron_sorceress"), 4)
         game.players[0].specials.append(PlacedCard(game._new_card("horn"), Row.RANGED))
-        self.assertEqual(game.strengths(0)[ally.id], 12)
+        self.assertEqual(game.strengths(0)[ally.id], 6)
 
     def test_complete_mixed_matches_with_every_leader(self):
         import random
@@ -102,13 +103,13 @@ class ShironTests(unittest.TestCase):
         self.assertIsNone(game.history[0]["winner"])
         self.assertEqual([p.lives for p in game.players], [1, 1])
 
-    def test_passive_blocks_leaders_from_start_and_mutually_in_mirror(self):
+    def test_nullifier_blocks_active_leaders_but_not_passive_mirror(self):
         for leaders in (["shiron_nullify", "sun"], ["shiron_nullify", "shiron_nullify"]):
             decks = [SHIRON_DECK, SHIRON_DECK if leaders[1].startswith("shiron") else STARTER_DECK]
             game = Game.create(["A", "B"], decks, leaders, seed=1)
-            self.assertTrue(game.players[1].leader_blocked)
+            self.assertEqual(game.players[1].leader_blocked, leaders[1] != "shiron_nullify")
             if leaders[1] == "shiron_nullify":
-                self.assertTrue(game.players[0].leader_blocked)
+                self.assertFalse(game.players[0].leader_blocked)
             game.phase, game.turn = "playing", 1
             self.assertNotIn({"type": "leader"}, game.legal_moves(1))
             with self.assertRaises(RuleError):

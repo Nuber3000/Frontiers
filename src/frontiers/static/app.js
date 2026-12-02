@@ -20,7 +20,7 @@
     mushroom: "Обращает Берсерков своего ряда во вторую форму.",
     berserker: "Мухомор обращает отряд во вторую форму. Превращение сохраняется.",
     stormborn: "Невосприимчив к погоде. При Шторме удваивает свою силу. Складывается с усилением ряда.",
-    avenger: "При уходе в сброс призывает новый отряд. В конце раунда — к следующему раунду.",
+    avenger: "При уходе в сброс призывает отряд.",
     scorch_melee: "Казнит сильнейшие рукопашные отряды соперника, если сила его ряда не меньше 10.",
     scorch_ranged: "Казнит сильнейшие дальнобойные отряды соперника, если сила его ряда не меньше 10.",
     scorch_siege: "Казнит сильнейшие осадные отряды соперника, если сила его ряда не меньше 10.",
@@ -37,6 +37,7 @@
   let retryTimer = null, heartbeat = null, toastTimer = null;
   let deckFilter = "all";
   let changingFullscreen = false;
+  let starterChoice = null, starterMatch = null;
   let mulliganIndex = 0, resultDismissed = false, resultSignature = "";
   let resultMinimized = false, resultTimer = null, resultReadyAt = 0;
   let noticeQueue = [], currentNotice = null, noticeAnimation = null, noticeSerial = 0;
@@ -281,7 +282,7 @@
     toggle.disabled = changingFullscreen;
     toggle.setAttribute("aria-pressed", String(active));
     toggle.setAttribute("aria-label", active ? t("Выйти из полноэкранного режима") : t("На весь экран"));
-    toggle.title = active ? t("Выйти из полноэкранного режима (Esc)") : t("На весь экран");
+    toggle.dataset.tooltip = active ? t("Выйти из полноэкранного режима (Esc)") : t("На весь экран");
     toggle.replaceChildren(icon(active ? "collapse" : "expand"));
   }
   async function toggleFullscreen() {
@@ -646,8 +647,8 @@
     const faction = options.faction || renderingFaction();
     result.dataset.faction = card.faction === "neutral" ? faction : card.faction || "burgundy";
     result.dataset.renderFaction = faction;
-    result.title = `${cardName(card, faction)}. ${description(card, faction)}`;
-    result.setAttribute("aria-label", result.title);
+    result.dataset.tooltip = `${cardName(card, faction)}. ${description(card, faction)}`;
+    result.setAttribute("aria-label", result.dataset.tooltip);
     const art = node("span", `card-art ${artClass(card, faction)}`);
     result.append(art, factionMark(result.dataset.faction, "card-ribbon"));
     const power = card.strength ?? card.base_strength;
@@ -661,8 +662,8 @@
     for (const ability of card.abilities || []) {
       const seal = node("span", "ability-seal");
       seal.dataset.ability = ability;
-      seal.title = abilityName(ability, faction);
-      seal.setAttribute("role", "img"); seal.setAttribute("aria-label", seal.title);
+      seal.dataset.tooltip = abilityName(ability, faction);
+      seal.setAttribute("role", "img"); seal.setAttribute("aria-label", seal.dataset.tooltip);
       seal.append(icon(ability === "medic" && faction === "udul" ? "revival" : ABILITY_ICONS[ability] || "unknown")); seals.append(seal);
     }
     if (card.kind === "unit") {
@@ -670,9 +671,7 @@
       const label = (card.rows || []).map(row => t(ROW_NAMES[row])).join(" / ");
       rowIcon.setAttribute("aria-hidden", "false"); rowIcon.setAttribute("role", "img");
       rowIcon.setAttribute("aria-label", label);
-      const rowTitle = document.createElementNS(rowIcon.namespaceURI, "title");
-      rowTitle.textContent = card.rows.length > 1 ? t("Можно сыграть в ближнем или дальнем бою") : label;
-      rowIcon.prepend(rowTitle);
+      rowIcon.dataset.tooltip = card.rows.length > 1 ? t("Можно сыграть в ближнем или дальнем бою") : label;
       seals.append(rowIcon);
     }
     result.append(top, node("span", "card-name", cardName(card, faction)), seals,
@@ -785,15 +784,37 @@
     });
     return clone;
   }
-  function showCard(card, faction = renderingFaction()) {
+  function showCard(card, faction = renderingFaction(), original = null) {
     const content = node("div", "card-details"), copy = node("section", "card-detail-copy");
     const origin = catalog.factions[card.faction]?.name || t("Общие карты");
     copy.append(node("p", "eyebrow", `${card.hero ? t("Герой") : t("Коллекция")} · ${origin}`),
       node("h2", "", cardName(card, faction)), node("p", "", description(card, faction)));
     if (card.transform_to) copy.append(node("p", "muted", t("Вторая форма: {0}.", definitions.get(card.transform_to)?.name || card.transform_to)));
     if (card.summon_to) copy.append(node("p", "muted", t("Призывает: {0}.", definitions.get(card.summon_to)?.name || card.summon_to)));
+    const alternative = definitions.get(card.transform_to || card.summon_to);
+    if (alternative) {
+      const inspect = button(t("Посмотреть вторую форму"), () => showCard(alternative, faction, original || card), "primary");
+      inspect.id = "card-second-form"; copy.append(inspect);
+    }
+    if (original) {
+      const back = button(t("Вернуться к исходной карте"), () => showCard(original, faction), "text-button");
+      back.id = "card-original-form"; copy.append(back);
+    }
     content.append(cardNode(card, {faction, onClick: () => {}}), copy);
     showInfo(content);
+  }
+  function showFactionInfo(key) {
+    const faction = catalog.factions[key];
+    if (!faction) return;
+    const content = node("div", "card-details leader-details faction-details");
+    const emblem = node("div", "faction-description-emblem");
+    emblem.dataset.faction = key;
+    emblem.append(factionMark(key, "pile-crest"), node("strong", "", faction.name));
+    const copy = node("section", "card-detail-copy");
+    copy.append(node("p", "eyebrow", t("Фракция")), node("h2", "", faction.name));
+    if (faction.description) copy.append(node("p", "", faction.description));
+    copy.append(node("p", "eyebrow", t("Способность фракции")), node("p", "faction-ability", faction.ability));
+    content.append(emblem, copy); showInfo(content);
   }
   function showLeaderInfo(key) {
     if (!catalog?.leaders[key]) return;
@@ -803,7 +824,9 @@
     portrait.dataset.leader = key;
     portrait.dataset.faction = factionKey(key);
     art.append(leaderPortrait(key));
-    portrait.append(art, factionMark(factionKey(key), "card-ribbon"), node("span", "card-name", faction.leader));
+    const caption = node("div", "leader-preview-caption");
+    caption.append(node("strong", "", faction.leader), node("span", "", ability.name));
+    portrait.append(art, caption);
     copy.append(node("p", "eyebrow", faction.name), node("h2", "", ability.name), node("p", "", ability.description));
     content.append(portrait, copy);
     showInfo(content);
@@ -910,8 +933,8 @@
     $("seats").replaceChildren(...seats);
     $("leader-select").value = leader;
     document.querySelector(".leader-portrait .leader-art").replaceWith(leaderPortrait(leader));
-    $("lobby-leader").title = `${info.leader}. ${catalog.leaders[leader].name}`;
-    $("lobby-leader").setAttribute("aria-label", $("lobby-leader").title);
+    $("lobby-leader").dataset.tooltip = `${info.leader}. ${catalog.leaders[leader].name}`;
+    $("lobby-leader").setAttribute("aria-label", $("lobby-leader").dataset.tooltip);
     $("leader-select").disabled = locked;
     $("leader-description").textContent = catalog.leaders[leader].description;
     $("deck-preset").disabled = locked;
@@ -982,7 +1005,7 @@
   function renderFilterTabs(id, value, change) {
     $(id).replaceChildren(...FILTERS.map(([key, symbol, label]) => {
       const tab = button("", () => change(key), value === key ? "active" : "");
-      tab.title = t(label); tab.setAttribute("aria-label", t(label)); tab.setAttribute("aria-pressed", String(key === value));
+      tab.dataset.tooltip = t(label); tab.setAttribute("aria-label", t(label)); tab.setAttribute("aria-pressed", String(key === value));
       tab.append(icon(symbol)); return tab;
     }));
   }
@@ -996,7 +1019,9 @@
     gems.setAttribute("aria-label", t("Жетонов раунда: {0}", player.lives));
     for (let index = 0; index < 2; index++) gems.append(node("span", index >= player.lives ? "lost" : "", "◆"));
     const faction = factionInfo(player.leader);
-    const emblem = node("div", "player-emblem");
+    const emblem = button("", () => showFactionInfo(factionKey(player.leader)), "player-emblem");
+    emblem.dataset.tooltip = faction.ability;
+    emblem.setAttribute("aria-label", faction.name);
     emblem.append(factionMark(factionKey(player.leader)));
     emblem.dataset.faction = factionKey(player.leader);
     const details = node("div", "player-details");
@@ -1023,7 +1048,7 @@
     else banner = game.turn === me ? (game.players[1 - me].passed ? t("Соперник спасовал. Вы можете продолжать ходить") : t("Ваш ход")) : t("Ход соперника");
     if (pendingVersion !== null) banner = t(localWorker ? "Проверяем ход локально…" : "Сервер проверяет ход…");
     $("turn-banner").textContent = banner;
-    $("turn-banner").title = banner;
+    $("turn-banner").dataset.tooltip = banner;
     $("turn-banner").className = `turn-banner ${game.turn === me && game.phase === "playing" ? "your-turn" : ""}`;
     reconcileChildren($("enemy-rows"), [...ROWS].reverse().map(row => combatRow(1 - me, row)));
     reconcileChildren($("own-rows"), ROWS.map(row => combatRow(me, row)));
@@ -1035,7 +1060,7 @@
       $(id).replaceChildren(leaderPortrait(player.leader), text, node("span", "leader-availability", player.leader_blocked ? t("Заблокирован") : catalog.leaders[player.leader].passive ? t("Пассивная способность") : player.leader_used ? t("Использован") : id === "leader-button" ? t("Использовать лидера") : t("Лидер соперника")));
       $(id).classList.toggle("used", player.leader_used || player.leader_blocked);
       if (player.leader === "udul_souls") $(id).append(node("span", "soul-counter", t("Души: {0} / 3", player.souls || 0)));
-      $(id).title = catalog.leaders[player.leader].description;
+      $(id).dataset.tooltip = catalog.leaders[player.leader].description;
     }
     $("my-score").classList.toggle("active-player", game.turn === me && game.phase === "playing");
     $("opponent-score").classList.toggle("active-player", game.turn !== me && game.phase === "playing");
@@ -1044,7 +1069,7 @@
       $(prefix + "-deck").replaceChildren(factionMark(factionKey(player.leader), "pile-crest"), node("strong", "", String(player.deck_count)), node("small", "", t("Колода")));
       renderDiscardPreview(prefix === "own" ? me : 1 - me);
     }
-    $("leader-button").title = catalog.leaders[mine.leader].description;
+    $("leader-button").dataset.tooltip = catalog.leaders[mine.leader].description;
     $("leader-button").disabled = false;
     $("pass-button").disabled = !usableMoves().some((move) => move.type === "pass");
     $("concede-button").hidden = !!state.tutorial;
@@ -1077,7 +1102,7 @@
       const reopen = button(t("Итоги матча"), openResult, "primary"); reopen.id = "result-reopen"; info.push(reopen);
     } else if (chosen) {
       info.push(node("span", "", chosen.key === "horn" ? t("Выберите подсвеченное место для {0} слева", renderingFaction() === "skone" ? t("Командного рога") : t("штандарта")) : moves.some((move) => move.target_id) ? t("Выберите свой отряд на поле") : moves.length > 1 ? t("Выберите подсвеченный ряд") : cardName(chosen)));
-      if (moves.length === 1 && !moves[0].target_id && chosen.key !== "horn") info.push(button(t("Сыграть"), () => send(moves[0]), "primary"));
+      if (moves.length === 1 && !moves[0].target_id && chosen.key !== "horn") info.push(button(t("Сыграть"), () => send(moves[0]), "primary play-card-button"));
       info.push(button(t("О карте"), () => showCard(chosen), "text-button"));
     } else if (!canSwap) info.push(node("span", "", t("Нажмите на карту в руке, чтобы выбрать действие")));
     $("selection-info").replaceChildren(...info);
@@ -1287,7 +1312,10 @@
       ], {duration: 480, easing: "cubic-bezier(.2,.7,.2,1)"});
     }
   }
-  function closeMulligan() { if ($("mulligan-dialog").open) $("mulligan-dialog").close(); }
+  function closeMulligan() {
+    if ($("mulligan-dialog").open) $("mulligan-dialog").close();
+    if ($("starter-dialog").open) $("starter-dialog").close();
+  }
   function focusMulligan(index, keyboard = false) {
     const hand = state?.game?.players[state.me].hand;
     if (!hand?.length) return;
@@ -1313,6 +1341,15 @@
     mulliganIndex = Math.max(0, Math.min(hand.length - 1, mulliganIndex));
     const waiting = mine.mulligan_done;
     const blocked = waiting || !connected || pendingVersion !== null;
+    const match = `${state.code}:${game.match_id}`;
+    if (starterMatch !== match) { starterMatch = match; starterChoice = null; }
+    if (mine.can_choose_starter && !waiting && starterChoice === null) {
+      if ($("mulligan-dialog").open) $("mulligan-dialog").close();
+      $("starter-me").disabled = $("starter-opponent").disabled = blocked;
+      if (!$("starter-dialog").open) $("starter-dialog").showModal();
+      return;
+    }
+    if ($("starter-dialog").open) $("starter-dialog").close();
     const signature = `${i18n.language}:${hand.map(card => card.id).join(",")}`;
     for (const [id, thumbnail] of [["mulligan-cards", false], ["mulligan-thumbnails", true]]) {
       const track = $(id);
@@ -1336,7 +1373,7 @@
           element.style.setProperty("--opacity", Math.abs(distance) > 2 ? "0" : "1");
           element.style.setProperty("--layer", String(10 - Math.abs(distance)));
           element.hidden = Math.abs(distance) > 2;
-          element.setAttribute("aria-label", `${element.title}${chosen ? t(" Выбрана для замены.") : ""}`);
+          element.setAttribute("aria-label", `${element.dataset.tooltip}${chosen ? t(" Выбрана для замены.") : ""}`);
         }
       });
     }
@@ -1354,15 +1391,16 @@
     $("mulligan-button").disabled = blocked;
     $("mulligan-button").hidden = waiting;
     $("mulligan-button").textContent = swaps.size ? t("Заменить карт: {0}", swaps.size) : t("Оставить руку");
-    $("mulligan-starter-label").hidden = !mine.can_choose_starter;
-    $("mulligan-starter").disabled = blocked || !mine.can_choose_starter;
-    if (!mine.can_choose_starter) $("mulligan-starter").value = "me";
+    $("starter-change").hidden = !mine.can_choose_starter;
+    $("starter-change").disabled = blocked || waiting;
+    $("starter-change").textContent = t(starterChoice === state.me ? "Первым ходите вы · Изменить" : "Первым ходит соперник · Изменить");
     $("mulligan-concede").disabled = !usableMoves().some(move => move.type === "concede");
     $("mulligan-hint").textContent = !connected ? t("Соединение потеряно. Выбранные карты сохранятся до восстановления связи.")
       : pendingVersion !== null ? t("Сервер подтверждает выбор…")
       : waiting ? t("Ваш выбор подтверждён. Матч начнётся, когда соперник оставит свою руку.")
       : t("← → — просмотр · Enter — выбор карты · лимит замены: {0}", limit);
     if (!$("mulligan-dialog").open) $("mulligan-dialog").showModal();
+    tutorial?.scheduleBoardPosition();
   }
   function ceremonyEmblem(kind) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1601,14 +1639,14 @@
       };
     }
     const label = node("div", "row-info");
-    label.title = t(ROW_NAMES[row]);
+    label.dataset.tooltip = t(ROW_NAMES[row]);
     const rowScore = node("strong", "numeric-badge");
     rowScore.append(powerValue(player.rows[row]));
     label.append(node("span", "row-symbol", ROW_GLYPHS[row]), rowScore, node("span", "", t(ROW_NAMES[row])));
     for (const card of player.specials.filter((item) => item.row === row)) {
       const marker = button(glyph(card), (event) => { event.stopPropagation(); showCard(card, faction); }, "mobile-row-effect");
-      marker.title = cardName(card, faction);
-      marker.setAttribute("aria-label", marker.title);
+      marker.dataset.tooltip = cardName(card, faction);
+      marker.setAttribute("aria-label", marker.dataset.tooltip);
       label.append(marker);
     }
     if (player.leader_horn.includes(row)) label.append(node("span", "mobile-row-effect", "×2"));
@@ -1653,8 +1691,8 @@
         showInfo(content);
       }});
       standard.classList.add("leader-standard"); standard.dataset.source = "leader";
-      standard.title = `${catalog.leaders[player.leader].name}: ${catalog.leaders[player.leader].description}`;
-      standard.setAttribute("aria-label", standard.title);
+      standard.dataset.tooltip = `${catalog.leaders[player.leader].name}: ${catalog.leaders[player.leader].description}`;
+      standard.setAttribute("aria-label", standard.dataset.tooltip);
       specials.push(standard);
     }
     if (!specials.length) specials.push(icon("banner", "empty-slot"));
@@ -1988,9 +2026,22 @@
   $("mulligan-button").addEventListener("click", () => {
     const mine = state?.game?.players[state.me];
     const move = {type: "mulligan", card_ids: [...swaps]};
-    if (mine?.can_choose_starter) move.starter = $("mulligan-starter").value === "me" ? state.me : 1 - state.me;
+    if (mine?.can_choose_starter) {
+      if (starterChoice === null) return renderMulligan();
+      move.starter = starterChoice;
+    }
     send(move);
   });
+  for (const [id, own] of [["starter-me", true], ["starter-opponent", false]]) {
+    $(id).addEventListener("click", () => {
+      if (!connected || pendingVersion !== null || !state?.game?.players[state.me].can_choose_starter) return;
+      starterChoice = own ? state.me : 1 - state.me;
+      renderMulligan();
+    });
+  }
+  $("starter-change").addEventListener("click", () => { starterChoice = null; renderMulligan(); });
+  $("starter-home").addEventListener("click", () => $("leave-view").click());
+  $("starter-dialog").addEventListener("cancel", event => event.preventDefault());
   $("mulligan-select").addEventListener("click", () => toggleMulligan(mulliganIndex));
   $("mulligan-prev").addEventListener("click", () => focusMulligan(mulliganIndex - 1));
   $("mulligan-next").addEventListener("click", () => focusMulligan(mulliganIndex + 1));

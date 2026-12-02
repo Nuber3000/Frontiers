@@ -29,7 +29,7 @@ UDUL_CARDS = [
     unit("hero_shaman", "Морга, голос прародителей", 10, Row.RANGED, abilities=("medic",), hero=True),
     unit("hero_scout", "Таруг, идущий сквозь миры", 12, Row.MELEE, abilities=("scorch_melee",), hero=True),
     CardDefinition("udul_portal", "Портал", kind="special", copies=3, faction="udul",
-                   description="Призывает из вашей колоды два случайных отряда или героя прямо на поле. Их способности срабатывают."),
+                   description="Призывает из вашей колоды две случайные карты прямо на поле."),
 ]
 
 UDUL_DECK = (

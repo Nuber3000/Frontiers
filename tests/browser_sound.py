@@ -110,7 +110,7 @@ def run():
                   e.value = '60'; e.dispatchEvent(new Event('input', {bubbles:true}));
                 }""")
                 expect(page.locator("#sound-level")).to_have_text("60%")
-                page.locator("#sound-enabled").uncheck()
+                page.locator("#effects-mute").click()
                 count = page.evaluate("audioNodesStarted")
                 page.evaluate("FrontiersAudio.play('victory')")
                 assert page.evaluate("audioNodesStarted") == count, "Muted sound generated audio"
@@ -119,9 +119,9 @@ def run():
                 page.locator("#language-button").click()
                 expect(page.locator("#sound-button")).to_have_attribute("aria-label", "Sound settings")
                 page.locator("#sound-button").click()
-                expect(page.locator("#sound-enabled")).not_to_be_checked()
+                expect(page.locator("#effects-mute")).to_have_attribute("aria-pressed", "true")
                 expect(page.locator("#sound-volume")).to_have_value("60")
-                page.locator("#sound-enabled").check()
+                page.locator("#effects-mute").click()
                 page.locator("#sound-volume").evaluate("e => { e.value='0'; e.dispatchEvent(new Event('input')); }")
                 count = page.evaluate("audioNodesStarted")
                 page.evaluate("FrontiersAudio.play('scorch')")

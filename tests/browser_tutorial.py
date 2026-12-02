@@ -175,7 +175,7 @@ def run(output):
                         expect(page.locator("#tutorial-guide")).to_be_visible()
                         expect(page.locator("#tutorial-next")).to_be_hidden()
                         expect(page.locator("#tutorial-scenario-progress")).to_have_text(
-                            f"Сценарий {lesson_index+1} из 5" if language == "ru" else f"Scenario {lesson_index+1} of 5")
+                            f"Сценарий {lesson_index+1} из {len(LESSONS)}" if language == "ru" else f"Scenario {lesson_index+1} of {len(LESSONS)}")
                         expect(page.locator("#arena")).to_be_visible()
                         expect(page.locator("body")).to_have_class(re.compile(r"in-tutorial"))
                         expect(page.locator("#arena .combat-row")).to_have_count(6)
@@ -211,7 +211,12 @@ def run(output):
                                             && Math.abs(guide.y + guide.height / 2 - row.y - row.height / 2) < 1;
                                     }""")
                                     page.screenshot(path=str(output / f"abilities-step-{index+1}-right.png"))
-                            if kind == "play":
+                            if kind == "mulligan":
+                                expect(page.locator("#mulligan-dialog #tutorial-guide")).to_be_visible()
+                                page.locator("#mulligan-select").click()
+                                page.locator("#mulligan-button").click()
+                                expect(page.locator("#mulligan-dialog")).to_be_hidden()
+                            elif kind == "play":
                                 page.locator(f'#hand [data-card-key="{key}"]').first.click()
                                 if key == "horn":
                                     page.locator('.combat-row.own[data-row="siege"] .row-special.slot-droppable').click()
