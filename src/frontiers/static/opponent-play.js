@@ -52,8 +52,6 @@
       layer.setAttribute("aria-label", window.FrontiersI18n.t(leader ? "Лидер соперника" : "Карта соперника")); layer.setAttribute("aria-live", "polite");
       wrapper.className = "opponent-play-card"; wrapper.style.visibility = "hidden";
       wrapper.append(card); layer.append(wrapper);
-      const rule = leader ? card.querySelector(".opponent-leader-rule") : null;
-      if (rule) wrapper.append(rule);
       card.disabled = true; card.tabIndex = -1;
       document.body.append(layer); this.layer = layer;
       try {

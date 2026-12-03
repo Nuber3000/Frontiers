@@ -99,6 +99,26 @@ class EllifarnTests(unittest.TestCase):
                 game = game.act(0, revive, game.version)
                 self.assertIn(target.id, game.strengths(0))
 
+    def test_scout_can_revive_from_either_row(self):
+        for row in (Row.MELEE, Row.RANGED):
+            with self.subTest(row=row):
+                game = self.playing("ellifarn_trade")
+                player = game.players[0]
+                scout = game._new_card("ellifarn_scout")
+                target = game._new_card("ellifarn_captain")
+                player.hand = [scout]
+                player.discard = [target]
+                moves = [move for move in game.legal_moves(0) if move.get("card_id") == scout.id]
+                self.assertEqual({move["row"] for move in moves}, {"melee", "ranged"})
+                action = {"type": "play", "card_id": scout.id, "row": row.value}
+                self.assertIn(action, moves)
+                game = game.act(0, action, game.version)
+                self.assertEqual(game.players[0].board[0].row, row)
+                revive = {"type": "choose", "card_id": target.id, "row": "melee"}
+                self.assertIn(revive, game.legal_moves(0))
+                game = game.act(0, revive, game.version)
+                self.assertIn(target.id, game.strengths(0))
+
     def test_archers_and_marksman_can_play_in_either_row(self):
         for row in (Row.MELEE, Row.RANGED):
             for key in ("ellifarn_archers", "ellifarn_marksman"):

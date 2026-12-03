@@ -2,6 +2,10 @@
 
 window.FrontiersI18n = (() => {
   const english = Object.freeze({
+  "В руке: {0}": "Hand: {0}",
+  "Колода: {0}": "Deck: {0}",
+  "Королевство рыцарских орденов и живописных крепостей под властью Франциска II Мудрого.": "A kingdom of knightly orders and picturesque fortresses under the rule of Francis II the Wise.",
+  "Империя Альбрехта Тироля, где придворные интриги соседствуют с железной дисциплиной легионов.": "Albrecht Tyrol\u2019s empire, where court intrigue meets the iron discipline of the legions.",
   "Первый раунд": "First round",
   "Я хожу первым": "I go first",
   "Соперник ходит первым": "Opponent goes first",
@@ -179,7 +183,7 @@ window.FrontiersI18n = (() => {
   "Союз Эллифарн": "Ellifarn Alliance",
   "Совет четырёх": "Council of Four",
   "Договор четырёх земель": "Treaty of the Four Lands",
-  "Союз дварфов Эмбера, эльфов Миринорма, зверолюдей Великого Леса и людей торгового Лангинса.": "An alliance of the dwarves of Ember, the elves of Mirinorm, the beastfolk of the Great Forest, and the humans of the trading hub of Langins.",
+  "Союз дварфов Эмбера, эльфов Миринорма, зверолюдей Великого Леса и людей торгового города Лангинса.": "An alliance of the dwarves of Ember, the elves of Mirinorm, the beastfolk of the Great Forest, and the humans of the trading city of Langins.",
   "Начинает матч с 11 картами. Перед первым раундом может заменить до четырёх карт и выбрать, кто ходит первым. Если оба игрока выбрали Эллифарн, право выбора определяется случайно.": "Start the match with 11 cards. Before the first round, you may replace up to four cards and choose who goes first. If both players choose Ellifarn, the player who makes this choice is selected at random.",
   "Кто ходит первым?": "Who goes first?",
   "Я": "Me",

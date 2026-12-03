@@ -118,7 +118,8 @@ SKONE_CARDS = frozenset({
 _CARDS = [replace(card, faction="skone") if card.key in SKONE_CARDS else card for card in _CARDS]
 CATALOG = {card.key: card for card in _CARDS}
 FACTIONS = {
-    "burgundy": {"name": "Королевство Бургундия", "leader": "Франциск II Мудрый", "playable": True},
+    "burgundy": {"name": "Королевство Бургундия", "leader": "Франциск II Мудрый", "playable": True,
+                 "description": "Королевство рыцарских орденов и живописных крепостей под властью Франциска II Мудрого."},
     "skone": {
         "name": "Сконе", "leader": "Конунг Ульфрик Синезубый", "playable": True,
         "description": "Земля викингов, где правят несколько ярлов и великий конунг.",
@@ -130,12 +131,13 @@ FACTIONS = {
 FACTIONS["burgundy"].update(ability="После каждого выигранного раунда возьмите карту из своей колоды.", emblem="⚜", default_leader="sun")
 FACTIONS["shiron"] = {
     "name": "Империя Широн", "leader": "Император Альбрехт Тироль", "playable": True,
+    "description": "Империя Альбрехта Тироля, где придворные интриги соседствуют с железной дисциплиной легионов.",
     "ability": "При равной силе побеждает в раунде. Если оба игрока выбрали Широн, раунд заканчивается ничьей.",
     "emblem": "✹", "default_leader": "shiron_hand",
 }
 FACTIONS["ellifarn"] = {
     "name": "Союз Эллифарн", "leader": "Совет четырёх", "playable": True,
-    "description": "Союз дварфов Эмбера, эльфов Миринорма, зверолюдей Великого Леса и людей торгового Лангинса.",
+    "description": "Союз дварфов Эмбера, эльфов Миринорма, зверолюдей Великого Леса и людей торгового города Лангинса.",
     "ability": "Начинает матч с 11 картами. Перед первым раундом может заменить до четырёх карт и выбрать, кто ходит первым. Если оба игрока выбрали Эллифарн, право выбора определяется случайно.",
     "emblem": "✧", "default_leader": "ellifarn_trade",
 }

@@ -15,7 +15,7 @@ def unit(key, name, strength, rows, *, copies=1, ability=None, hero=False):
 
 ELLIFARN_UNITS = [
     unit("healer", "Полевые лекари Лангинса", 1, Row.RANGED, copies=3, ability="medic"),
-    unit("scout", "Дозорный Миринорма", 6, Row.RANGED, ability="medic"),
+    unit("scout", "Дозорный Миринорма", 6, (Row.RANGED, Row.MELEE), ability="medic"),
     unit("archers", "Стрелки Серебряной рощи", 4, (Row.RANGED, Row.MELEE), copies=3, ability="muster"),
     unit("sappers", "Сапёры Эмбера", 3, Row.MELEE, copies=3, ability="muster"),
     unit("shield", "Добровольцы Медного щита", 5, Row.MELEE, copies=5, ability="muster"),

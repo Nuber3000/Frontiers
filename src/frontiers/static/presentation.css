@@ -106,8 +106,6 @@ dialog.mulligan-dialog, dialog.result-dialog {
 .opponent-play-card .combat-seal { padding: var(--table-seal-padding, 3cqw); }
 .opponent-leader-card .leader-preview-caption { padding: 28px 10px 14px; font-size: 14px; }
 .opponent-leader-card .leader-preview-caption strong { font-size: 20px; }
-.opponent-leader-rule { position: absolute; top: 100%; left: 0; right: 0; max-height: 22dvh; overflow: auto; margin: 10px 0 0; padding: 12px; border: 1px solid #9c793e88; background: #0c0d09ed; color: #e8deca; font: 13px/1.4 Georgia,serif; }
-@media (max-height: 540px) and (min-width: 650px) { .opponent-leader-rule { top: 0; left: auto; right: calc(100% + 12px); width: 230px; max-height: 75dvh; margin: 0; } }
 .opponent-play-card > .card:disabled { opacity: 1; cursor: default; }
 .opponent-arrival { visibility: hidden; }
 #opponent-fire-effects { z-index: 37; }

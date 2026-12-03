@@ -40,7 +40,8 @@ body.in-match {
 .in-match .score-number { position: absolute; right: -15px; top: 50%; transform: translateY(-50%); width: clamp(38px, 3.5vw, 53px); height: clamp(38px, 3.5vw, 53px); border-radius: 50%; display: grid; place-items: center; color: #1c241f; font: bold clamp(24px, 2.3vw, 35px)/1 Georgia,serif; background: radial-gradient(circle at 35% 25%, #ffffe1, #ac9d66); border: 3px solid #d0b67b; box-shadow: 0 1px 4px #000, 0 0 0 2px #55421e; }
 .in-match #opponent-score .score-number { background: radial-gradient(circle at 35% 25%, #edfaff, #81a6b3); border-color: #adcad1; }
 .player-faction { color: #9e8d6c; font: 11px Georgia,serif; display: block; margin-top: 3px; }
-.in-match .player-meta { font-size: 10px; margin-top: 6px; color: #b6a681; }
+.in-match .player-meta { display: flex; flex-wrap: wrap; gap: 3px 12px; max-width: calc(100% - 22px); margin-top: 6px; color: #f0d8a4; font: 600 16px/1.35 Georgia,serif; }
+.player-card-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .in-match .gems { color: #d15b50; font-size: 23px; letter-spacing: 4px; margin: 2px 0 0; line-height: 1; text-shadow: 1px 2px #661f20, -1px -1px #ec9180; }
 .in-match .gems .lost { color: #3d3028; text-shadow: none; }
 .in-match .passed-tag { position: absolute; top: 6px; right: 10px; margin: 0; font-size: 9px; }
@@ -69,7 +70,7 @@ body.in-match {
 .in-match .leader-button.used { filter: grayscale(.85); opacity: .5; }
 .in-match .battlefield { grid-area: 1 / 2; display: grid; grid-template-rows: minmax(0, 1fr) 5px minmax(0, 1fr); min-height: 0; min-width: 0; border: 0; border-radius: 0; background: none; overflow: visible; box-shadow: none; }
 .in-match .turn-banner { height: auto; min-height: 0; padding: 3px 5px; border: 0; font: 12px/1.25 Georgia,serif; white-space: normal; overflow: auto; max-height: 3.75em; background: transparent; color: #bcae91; }
-.in-match .turn-banner.your-turn { color: #f0d28c; background: #b28a3415; }
+.in-match .turn-banner.your-turn { position: relative; overflow: hidden; min-height: 28px; padding: 6px 9px; border: 1px solid #f0d99c; border-radius: 2px; color: #281d0b; background: linear-gradient(#e5c785, #c59c48); font-weight: 700; box-shadow: inset 0 1px #fff5, 0 2px 8px #170e0766; }
 .in-match #enemy-rows, .in-match #own-rows { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 1px; min-height: 0; }
 .in-match .battlefield { --combat-columns: 36px clamp(42px, 5.7vw, 90px) minmax(0, 1fr); --combat-gap: 5px; }
 .in-match .combat-row { min-height: 0; display: grid; grid-template-columns: var(--combat-columns); align-items: stretch; gap: var(--combat-gap); padding: 0; border: 0; background: none; }
@@ -126,7 +127,7 @@ body.in-match {
 .in-match .hand-header { min-height: 0; height: 22px; display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin: 0; }
 .in-match .hand-header > div:first-child { flex-shrink: 0; }
 .in-match .hand-header .eyebrow { display: none; }
-.in-match #hand-count { font: 10px Georgia,serif; color: #bda880; }
+.in-match #hand-count { font: 700 10px/1.3 Georgia,serif; color: #ffdf97; text-shadow: 0 1px 3px #100900; }
 .in-match .selection-info { min-width: 0; width: auto; order: 0; display: flex; flex: 1; justify-content: flex-end; align-items: center; gap: 7px; font: 11px Georgia,serif; }
 .in-match .selection-info > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-match .selection-info button, .in-match #mulligan-button { flex-shrink: 0; font-size: 11px; padding: 4px 10px; border-radius: 0; }
@@ -167,7 +168,7 @@ body.in-match {
   .in-match .match-sidebar { gap: 8px; padding-block: 28px 6px; grid-template-rows: minmax(50px, 1fr) auto minmax(58px, .75fr) 30px auto minmax(50px, 1fr); }
   .in-match .player-panel { padding-block: 7px; }
   .in-match .player-faction { font-size: 10px; }
-  .in-match .player-meta { font-size: 9px; margin-top: 4px; }
+  .in-match .player-meta { font-size: 14px; margin-top: 4px; }
   .in-match .gems { font-size: 20px; }
   .in-match .leader-caption strong { font-size: 11px; }
   .in-match .leader-caption small { font-size: 9px; }
@@ -188,7 +189,7 @@ body.in-match {
   .in-match .player-emblem, .in-match .player-faction { display: none; }
   .in-match .player-heading strong { font-size: 12px; max-width: calc(100% - 19px); }
   .in-match .score-number { right: -5px; top: 20px; width: 27px; height: 29px; border-width: 2px; font-size: 20px; }
-  .in-match .player-meta { font-size: 8px; max-width: 69px; margin-top: 4px; }
+  .in-match .player-meta { font-size: 11px; max-width: 100%; margin-top: 7px; gap: 3px; }
   .in-match .gems { font-size: 17px; margin-top: 4px; }
   .in-match .passed-tag { top: auto; bottom: 5px; font-size: 7px; right: 2px; }
   .in-match .leader-button { width: min(80%, 15cqh); border-width: 1px; }
@@ -237,7 +238,7 @@ body.in-match {
   .in-match .player-emblem, .in-match .player-faction { display: none; }
   .in-match .player-heading strong { font-size: 11px; max-width: 100%; }
   .in-match .score-number { position: static; transform: none; width: 28px; height: 28px; font-size: 20px; margin-block: 5px; }
-  .in-match .player-meta { font-size: 8px; }
+  .in-match .player-meta { font-size: 11px; max-width: 100%; gap: 3px; }
   .in-match .gems { font-size: 16px; }
   .in-match .round-panel { grid-area: 2 / 1 / 3 / 3; }
   .in-match #enemy-leader { display: block; grid-area: 3 / 1 / 4 / 2; }
@@ -267,4 +268,26 @@ body.in-match {
   .in-match .deck-pile strong { font-size: 16px; }
   .in-match .journal-toggle { font-size: 8px; padding: 3px; }
   .in-match .frontier-line { height: 4px; }
+}
+
+/* Выделение названия и действий в прежних компактных размерах. */
+.in-match .selection-info .selected-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ffdf97; font: 700 11px/1.3 Georgia,serif; text-shadow: 0 1px 3px #100900; }
+.in-match .selection-info .selected-card-hint { color: #e4d4b0; font-size: inherit; }
+.in-match .selection-info .card-info-button { border: 1px solid #dfb864; background: linear-gradient(#594329, #352719); color: #ffe3a2; font-weight: 700; box-shadow: inset 0 1px #ffe4a526; }
+.in-match .selection-info .card-info-button:hover { background: #6a4e2c; border-color: #ffe2a0; }
+.in-match .selection-info .card-info-button:focus-visible { outline: 2px solid #ffe2a0; outline-offset: 2px; }
+@media(max-width:649px) {
+  .in-match .selection-info .selected-card-name { flex: 1; font-size: 10px; }
+  .in-match .turn-banner.your-turn { width: 100%; min-height: 24px; padding: 4px; font-size: 10px; }
+}
+
+/* Жизни рядом с размером руки; принадлежность фракции под именем. */
+.in-match .player-meta { align-items: center; }
+.in-match .player-meta .gems { flex-shrink: 0; display: flex; gap: 3px; margin: 0; letter-spacing: 0; font-size: 20px; }
+@media(max-width:800px), (max-height:540px) and (min-width:650px) {
+  .in-match .player-faction { display: block; font-size: 9px; line-height: 1.3; max-width: 100%; }
+  .in-match .player-meta .gems { font-size: 16px; }
+}
+@media(max-width:800px) {
+  .in-match .player-faction { padding-right: 20px; }
 }

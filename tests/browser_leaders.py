@@ -115,8 +115,8 @@ def run(output):
                 preview = second.locator('#opponent-play[data-kind="leader"]')
                 expect(preview).to_be_visible()
                 expect(preview.locator('[data-leader="academy"]')).to_be_visible()
-                assert preview.locator(".opponent-leader-rule").inner_text()
-                assert preview.locator(".opponent-leader-rule").evaluate("e => e.parentElement.classList.contains('opponent-play-card')"), "Rule text clipped inside the card"
+                expect(preview.locator(".opponent-leader-rule")).to_have_count(0)
+                expect(preview.locator(".leader-preview-caption")).to_contain_text(catalog["leaders"]["academy"]["name"] if second.locator("html").get_attribute("lang") == "ru" else "Military Academy")
                 assert second.locator("body").get_attribute("data-game-version") == "0"
                 if output:
                     output.mkdir(parents=True, exist_ok=True)

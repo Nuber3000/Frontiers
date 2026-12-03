@@ -356,8 +356,7 @@
       card.dataset.leader = leaderKey;
       const caption = node("div", "leader-preview-caption");
       caption.append(node("strong", "", factionInfo(leaderKey).leader), node("span", "", catalog.leaders[leaderKey].name));
-      const rule = node("p", "opponent-leader-rule", catalog.leaders[leaderKey].description);
-      card.append(leaderPortrait(leaderKey), caption, rule);
+      card.append(leaderPortrait(leaderKey), caption);
     } else {
       card = cardNode(played.card, {faction: factionKey(next.game.players[played.actor].leader), onClick: () => {}});
     }
@@ -1025,8 +1024,9 @@
     emblem.append(factionMark(factionKey(player.leader)));
     emblem.dataset.faction = factionKey(player.leader);
     const details = node("div", "player-details");
-    details.append(heading, node("span", "player-faction", faction.name),
-      node("div", "player-meta", t("В руке: {0} · Колода: {1}", player.hand_count, player.deck_count)), gems);
+    const counts = node("div", "player-meta");
+    counts.append(node("span", "player-card-count", t("В руке: {0}", player.hand_count)), gems);
+    details.append(heading, node("span", "player-faction", faction.name), counts);
     const parts = [emblem, details];
     if (player.passed) parts.push(node("div", "passed-tag", t("Пас")));
     if (!state.seats[side].online) parts.push(node("div", "passed-tag", t("Не в сети")));
@@ -1101,9 +1101,13 @@
     if (game.phase === "finished") {
       const reopen = button(t("Итоги матча"), openResult, "primary"); reopen.id = "result-reopen"; info.push(reopen);
     } else if (chosen) {
-      info.push(node("span", "", chosen.key === "horn" ? t("Выберите подсвеченное место для {0} слева", renderingFaction() === "skone" ? t("Командного рога") : t("штандарта")) : moves.some((move) => move.target_id) ? t("Выберите свой отряд на поле") : moves.length > 1 ? t("Выберите подсвеченный ряд") : cardName(chosen)));
+      const title = node("strong", "selected-card-name", cardName(chosen));
+      title.dataset.tooltip = cardName(chosen);
+      info.push(title);
+      const hint = chosen.key === "horn" ? t("Выберите подсвеченное место для {0} слева", renderingFaction() === "skone" ? t("Командного рога") : t("штандарта")) : moves.some((move) => move.target_id) ? t("Выберите свой отряд на поле") : moves.length > 1 ? t("Выберите подсвеченный ряд") : "";
+      if (hint) info.push(node("span", "selected-card-hint", hint));
       if (moves.length === 1 && !moves[0].target_id && chosen.key !== "horn") info.push(button(t("Сыграть"), () => send(moves[0]), "primary play-card-button"));
-      info.push(button(t("О карте"), () => showCard(chosen), "text-button"));
+      info.push(button(t("О карте"), () => showCard(chosen), "card-info-button"));
     } else if (!canSwap) info.push(node("span", "", t("Нажмите на карту в руке, чтобы выбрать действие")));
     $("selection-info").replaceChildren(...info);
     syncTableCardProportions();
