@@ -134,6 +134,62 @@
       "archive": "assets/art-source/udul/leader_udul_souls.png",
       "delivery": "src/frontiers/static/images/udul/leader_udul_souls.webp",
       "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration, original Udul Sureg orc horde. Gaur, the mature male gray olive orc shaman from the reference, long black hair, beard, tusks and ash face paint, wearing bone iron and fur regalia, skull staff. Capturing three luminous teal soul orbs in a ritual bone lantern, night and portal mist. Rich detailed materials, dramatic atmospheric lighting, earthy red/black iron and jade portal magic. Entire head and weapon tips safely inside frame with generous headroom; subject centered with readable silhouette for a small card. No text, no border, no card interface, no logos, no watermark. Match handmade medieval fantasy game artwork."
+    },
+    {
+      "key": "udul_decoy",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. An orc decoy training effigy, clearly an inanimate scarecrow built from twisted black timber, bound straw and bones, an iron orc helmet with tusk-shaped ornaments and a battered red cloak. Centered full effigy on a desolate ash battlefield, faint green portal glow far behind, storm clouds. Detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Readable silhouette at small size; generous headroom. No living characters, no text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-fc6a0b5c-8fe3-435a-b74b-a86ef93d8c10.png",
+      "archive": "assets/art-source/udul/udul_decoy.png",
+      "delivery": "src/frontiers/static/images/udul/udul_decoy.webp"
+    },
+    {
+      "key": "udul_gate_guard",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. An ash-gray tusked orc shield guardian in bone-plated iron armor, raising a huge wooden shield before bone portal gates, protecting the advancing horde. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-0f8b6ece-e9f5-4f24-98a7-04574620b0f3.png",
+      "archive": "assets/art-source/udul/udul_gate_guard.png",
+      "delivery": "src/frontiers/static/images/udul/udul_gate_guard.webp"
+    },
+    {
+      "key": "udul_ash_archers",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. Three ash-gray tusked orc archers with black bows, fire-scorched fletching and worn red cloaks emerging together from ash haze on a ruined steppe. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-5dbd930c-9a7b-43bf-8426-d6897335ad5b.png",
+      "archive": "assets/art-source/udul/udul_ash_archers.png",
+      "delivery": "src/frontiers/static/images/udul/udul_ash_archers.webp"
+    },
+    {
+      "key": "udul_warg_rider",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. An ash-gray tusked orc outrider mounted on a powerful ash-gray warg, short spear and recurved bow clearly visible, racing across broken rocky ground. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-617b4f17-6b28-4bbb-ba1d-e1bf9be677f4.png",
+      "archive": "assets/art-source/udul/udul_warg_rider.png",
+      "delivery": "src/frontiers/static/images/udul/udul_warg_rider.webp"
+    },
+    {
+      "key": "udul_soulbinder",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. A female ash-gray tusked orc necromancer, bone circlet, leather robes and red cloth, kneeling beside a fallen armored warrior while emerald ancestral spirits coil from her hands. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-15acba97-0b9f-4a8a-a021-eb54184472f9.png",
+      "archive": "assets/art-source/udul/udul_soulbinder.png",
+      "delivery": "src/frontiers/static/images/udul/udul_soulbinder.webp"
+    },
+    {
+      "key": "udul_siege_ram",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. A huge orc siege ram made from black timber, rusty iron and giant bones, skull-shaped ram head, two ash-gray tusked orcs pushing it toward a ruined fortress. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-80862a4f-6c23-419c-89a9-2f3423c3a185.png",
+      "archive": "assets/art-source/udul/udul_siege_ram.png",
+      "delivery": "src/frontiers/static/images/udul/udul_siege_ram.webp"
+    },
+    {
+      "key": "udul_ancestor_standard",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. An ash-gray tusked orc standard-bearer carrying an ancestral bone totem with a torn red banner, faint green spirit light around carved bones, the horde gathering behind. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-3ae1ee72-453d-4a3a-8b82-06ddc113ec09.png",
+      "archive": "assets/art-source/udul/udul_ancestor_standard.png",
+      "delivery": "src/frontiers/static/images/udul/udul_ancestor_standard.webp"
+    },
+    {
+      "key": "leader_udul_resilience",
+      "prompt": "One finished vertical 3:4 dark painterly realistic fantasy card illustration for original Udul Sureg orc horde. Gaur, a venerable ash-gray tusked orc shaman leader with long black-gray hair, bone and iron armor and dark red cloak, standing unyielding with a skull staff as a spectral green protective shield arcs behind him. Solemn commanding leader portrait. Desolate ash battlefield, faint green world portal in the far background, dramatic storm clouds. Handmade medieval fantasy painting, detailed weathered materials, charcoal, earthy reds, bone and muted jade magic. Centered subject with clear readable silhouette at small size; entire face, head and main equipment safely inside frame with generous headroom. No text, no border, no game UI, no logo, no watermark.",
+      "source": "C:\\Users\\nuber\\.codex\\generated_images\\01a1eb12-5aa9-7181-9634-49fe4f70e832\\exec-2a9402eb-ab02-407f-b7ec-d7a3489f5c0f.png",
+      "archive": "assets/art-source/udul/leader_udul_resilience.png",
+      "delivery": "src/frontiers/static/images/udul/leader_udul_resilience.webp"
     }
   ]
 }

@@ -33,6 +33,7 @@ class CardInstance:
 class PlacedCard:
     card: CardInstance
     row: CombatRow
+    ensoulment_souls: int = 0
 
 
 @dataclass

@@ -49,12 +49,29 @@ def run(output):
                     page.goto(base + f"/?room={code}")
                     expect(page.locator("#connection.online")).to_be_visible()
                 first.locator("#faction-select").select_option("udul")
-                expect(first.locator("#leader-select option")).to_have_count(5)
-                expect(first.locator('#collection [data-card-key="decoy"], #deck-cards [data-card-key="decoy"]')).to_have_count(0)
-                expect(first.locator('#deck-cards [data-card-key="scorch"]').locator('..').locator('.card-adjust span')).to_have_text("×4")
+                expect(first.locator("#leader-select option")).to_have_count(6)
+                expect(first.locator('#deck-cards [data-card-key="decoy"]').locator('..').locator('.card-adjust span')).to_have_text("×3")
+                expect(first.locator('#deck-cards [data-card-key="scorch"]').locator('..').locator('.card-adjust span')).to_have_text("×1")
                 expect(first.locator('#deck-cards [data-card-key="udul_portal"]').locator('..').locator('.card-adjust span')).to_have_text("×3")
                 assert_lobby_fits(first)
+                for key in ("gate_guard", "ash_archers", "warg_rider", "soulbinder", "siege_ram", "ancestor_standard"):
+                    card = first.locator(f'#deck-cards [data-card-key="udul_{key}"]')
+                    expect(card).to_have_count(1)
+                    image_url = card.locator('.card-art').evaluate("e => getComputedStyle(e).backgroundImage")
+                    assert f"udul_{key}.webp" in image_url, image_url
+                decoy = first.locator('#deck-cards [data-card-key="decoy"]')
+                assert "udul_decoy.webp" in decoy.locator('.card-art').evaluate("e => getComputedStyle(e).backgroundImage")
                 first.screenshot(path=str(output / "udul-lobby.png"))
+                decoy.click()
+                expect(first.locator('#info-content .art-udul_decoy')).to_be_visible()
+                first.screenshot(path=str(output / "udul-decoy.png"))
+                first.locator('#close-info').click()
+                first.locator('#leader-select').select_option('udul_resilience')
+                first.locator('#lobby-leader').click()
+                expect(first.locator('#info-content')).to_contain_text('Орочья стойкость')
+                first.screenshot(path=str(output / "udul-resilience.png"))
+                first.locator('#close-info').click()
+                first.locator('#leader-select').select_option('udul_rite')
                 first.locator("#language-button").click()
                 expect(first.locator("#faction-name")).to_have_text("Udul Sureg")
                 first.locator("#language-button").click()
@@ -164,6 +181,66 @@ def run(output):
                     target.click()
                     first.wait_for_function("v=>Number(document.body.dataset.gameVersion)>v", arg=version)
 
+                # Ensoulment uses the normal revival modal on the owning client only.
+                from frontiers.engine import WeatherEffect
+                game = fixture(["udul_mauler"], ["spy_scribe", "knight"], "udul_souls")
+                put(game, 0, "udul_soulbinder")
+                game.players[0].board[0].ensoulment_souls = 2
+                game.players[0].discard = [game._new_card("udul_spears")]
+                game.turn = 1
+                load(game)
+                second.locator('#hand [data-card-key="spy_scribe"]').click()
+                second.locator('#selection-info .play-card-button').click()
+                expect(first.locator('#choice-dialog')).to_be_visible(timeout=12000)
+                expect(first.locator('#choice-dialog .eyebrow')).to_have_text('Одухотворение')
+                expect(second.locator('#choice-dialog')).to_be_hidden()
+                expect(first.locator('#choice-cards [data-card-key="spy_scribe"]')).to_have_count(0)
+                choose('udul_spears', 'melee')
+                assert room.game.turn == 0
+                expect(first.locator('#choice-dialog')).to_be_hidden()
+
+                for casualties in (1, 2, 3):
+                    game = fixture(["scorch", "udul_mauler"], ["knight"], "udul_rite")
+                    put(game, 0, "udul_soulbinder")
+                    game.weather = [WeatherEffect(0, "rain")]
+                    for _ in range(casualties): put(game, 1, "knight")
+                    load(game)
+                    first.locator('#hand [data-card-key="scorch"]').click()
+                    first.locator('#selection-info .play-card-button').click()
+                    card = first.locator('.row-cards [data-card-key="udul_soulbinder"]')
+                    counter = card.locator('[data-ability="ensoulment"] > .ensoulment-counter')
+                    expect(counter).to_have_attribute('aria-label', f'Души: {casualties if casualties < 3 else 0} / 3')
+                    expect(counter).to_have_text('')
+                    empty = 100 - (casualties if casualties < 3 else 0) * 100 / 3
+                    actual_empty = float(counter.evaluate("e => e.style.getPropertyValue('--soul-empty')").rstrip('%'))
+                    assert abs(actual_empty - empty) < .001
+                    assert counter.evaluate("e => getComputedStyle(e).clipPath") != 'none'
+                    expect(card.locator('[data-ability="ensoulment"]')).to_be_visible()
+                    expect(card.locator(':scope > .ensoulment-counter')).to_have_count(0)
+                    assert counter.evaluate("e => {const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return a.left>=b.left && a.right<=b.right && a.top>=b.top && a.bottom<=b.bottom}")
+                    assert counter.evaluate("e => {const a=e.getBoundingClientRect(),b=e.closest('.card').getBoundingClientRect();return a.left>=b.left && a.right<=b.right && a.top>=b.top && a.bottom<=b.bottom}")
+                    expect(first.locator('#choice-dialog')).to_be_hidden()
+                    first.screenshot(path=str(output / f'witch-counter-{casualties}.png'))
+                for acting_side in (0, 1):
+                    game = fixture(["scorch", "udul_mauler"], ["scorch", "knight"], "udul_souls")
+                    put(game, 0, "udul_soulbinder")
+                    game.weather = [WeatherEffect(0, "rain")]
+                    game.players[0].discard = [game._new_card(k) for k in ("udul_spears", "spy_scribe", "udul_hero_warlord")]
+                    for _ in range(3): put(game, 1, "knight")
+                    game.turn = acting_side
+                    load(game)
+                    pages[acting_side].locator('#hand [data-card-key="scorch"]').click()
+                    pages[acting_side].locator('#selection-info .play-card-button').click()
+                    expect(first.locator('#choice-dialog')).to_be_visible(timeout=12000)
+                    expect(first.locator('#choice-dialog .eyebrow')).to_have_text('Одухотворение')
+                    expect(second.locator('#choice-dialog')).to_be_hidden()
+                    expect(first.locator('#choice-cards [data-card-key="spy_scribe"], #choice-cards [data-card-key="udul_hero_warlord"]')).to_have_count(0)
+                    expect(first.locator('.row-cards [data-card-key="udul_soulbinder"] .ensoulment-counter')).to_have_attribute('aria-label', 'Души: 0 / 3')
+                    first.screenshot(path=str(output / f'ensoulment-{acting_side}.png'))
+                    choose('udul_spears', 'melee')
+                    expect(first.locator('#choice-dialog')).to_be_hidden()
+                    assert room.game.turn == (1 if acting_side == 0 else 0)
+
                 for leader, deck in (("udul_rite", ["frost", "clear"]),
                                      ("udul_sacrifice", ["udul_hero_warlord"]),
                                      ("udul_necromancy", []), ("udul_spirit", ["horn"]),
@@ -181,8 +258,8 @@ def run(output):
                         assert room.game.weather[0].key == "frost"
                     elif leader == "udul_sacrifice":
                         choose("udul_mauler")
-                        choose("udul_engine")
-                        choose("udul_hero_warlord")
+                        expect(first.locator('#hand [data-card-key="udul_hero_warlord"]')).to_have_count(1)
+                        assert [card.key for card in room.game.players[0].discard] == ["udul_healer", "udul_mauler", "udul_mauler"]
                     elif leader == "udul_necromancy":
                         expect(first.locator("#choice-dialog h2")).to_have_text("Вернуть отряд на поле")
                         choose("udul_mauler", "melee")

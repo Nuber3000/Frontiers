@@ -17,6 +17,8 @@ class LeaderNoEffectTests(unittest.TestCase):
                 continue
             with self.subTest(leader=leader):
                 game = fixture(["knight"], ["knight"], leader)
+                if leader == "udul_sacrifice":
+                    game.players[0].hand.clear()
                 if leader == "udul_souls":
                     game.players[0].souls = 3
                 move = {"type": "leader"}

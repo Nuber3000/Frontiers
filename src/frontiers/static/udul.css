@@ -42,3 +42,23 @@ body[data-faction='udul'] .faction-crest, .player-emblem[data-faction='udul'], .
 .art-udul_hero_scout { background-image: url('/static/images/udul/udul_hero_scout.webp'); }
 .art-udul_portal { background-image: url('/static/images/udul/udul_portal.webp'); }
 .art-udul_horn { background-image: url('/static/images/udul/udul_horn.webp'); }
+
+.art-udul_decoy { background-image: url('/static/images/udul/udul_decoy.webp'); }
+
+.art-udul_gate_guard { background-image: url('/static/images/udul/udul_gate_guard.webp'); }
+
+.art-udul_ash_archers { background-image: url('/static/images/udul/udul_ash_archers.webp'); }
+
+.art-udul_warg_rider { background-image: url('/static/images/udul/udul_warg_rider.webp'); }
+
+.art-udul_soulbinder { background-image: url('/static/images/udul/udul_soulbinder.webp'); }
+
+.art-udul_siege_ram { background-image: url('/static/images/udul/udul_siege_ram.webp'); }
+
+.art-udul_ancestor_standard { background-image: url('/static/images/udul/udul_ancestor_standard.webp'); }
+
+/* Счётчик является частью круглой печати Одухотворения. */
+.card .ability-seal[data-ability="ensoulment"] { position: relative; }
+.card .ability-seal.has-soul-count .icon { position: relative; z-index: 1; opacity: 1; }
+.card .ability-seal .ensoulment-counter { position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(ellipse at 32% 80%, #d2fff5c9, transparent 30%), radial-gradient(ellipse at 72% 60%, #adffeab3, transparent 26%), linear-gradient(0deg, #287c65, #72dfb3); box-shadow: inset 0 0 4px #d2fff5; clip-path: inset(var(--soul-empty, 100%) 0 0); transition: clip-path .45s ease-out; pointer-events: none; }
+@media(prefers-reduced-motion: reduce) { .card .ability-seal .ensoulment-counter { transition: none; } }

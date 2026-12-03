@@ -10,6 +10,7 @@
   const ROW_GLYPHS = {melee: "⚔", ranged: "➶", siege: "♜"};
   const WEATHER = {frost: ["melee"], fog: ["ranged"], rain: ["siege"], storm: ["ranged", "siege"]};
   const EFFECT_TEXT = {
+    ensoulment: "На поле собирает души карт соперника, уничтоженных Казнью, включая автоматически казнённых шпионов. За каждые 3 души возвращает выбранный отряд из вашего сброса, кроме героев и шпионов. В ход соперника выбор откладывается до начала вашего хода. Если воскрешать некого, заполненный счётчик обнуляется.",
     spy: "Выходит на сторону соперника и даёт вам две карты из колоды.",
     medic: "Возвращает выбранный отряд из вашего сброса. Герои недоступны.",
     revival: "Возвращает выбранный отряд из вашего сброса кроме героев и шпионов.",
@@ -84,6 +85,7 @@
     fog: ["M3 6h18M1 10h17M6 14h17M3 18h16"],
     rain: ["M4 12a3.5 3.5 0 0 1 0-7 5 5 0 0 1 9-1 4 4 0 0 1 5 8H4Z", "m6 16-2 4m8-4-2 4m8-4-2 4"],
     storm: ["M13 2 5 14h7l-1 8 8-13h-7l1-7Z"],
+    ensoulment: ["M12 2C7 7 6 10 6 14a6 6 0 0 0 12 0c0-4-1-7-6-12Z", "M9 13h.1M15 13h.1M9 17q3 3 6 0", "M3 9 1 7m20 0-2 2"],
     udul_portal: ["M12 2C2 2 2 22 12 22S22 2 12 2Z", "M12 6c-5 0-5 12 0 12s5-12 0-12", "M7 15 3 12l2 7 4 2m8-6 4-3-2 7-4 2"],
     stormborn: ["M4 10a3 3 0 0 1 0-6 4 4 0 0 1 7-1 3 3 0 0 1 4 3", "M17 3 11 12h5l-1 6 7-10h-5V3Z", "M2 16h8M2 20l3 2 3-2 3 2 3-2 3 2 4-2"],
     scorch: ["M8 20v-3c-7-4-5-15 4-15s11 11 4 15v3H8Z", "M7 9h3v3H7ZM14 9h3v3h-3ZM12 12l-1 3h2l-1-3ZM10 17v3m4-3v3"],
@@ -94,7 +96,7 @@
   const ABILITY_ICONS = {
     spy: "spy", medic: "medic", bond: "bond", morale: "morale", muster: "muster",
     horn: "banner", mushroom: "mushroom", berserker: "bear", avenger: "avenger",
-    stormborn: "stormborn",
+    stormborn: "stormborn", ensoulment: "ensoulment",
     scorch_melee: "scorch_melee", scorch_ranged: "scorch_ranged", scorch_siege: "scorch_siege",
   };
   function icon(key, className = "") {
@@ -128,6 +130,7 @@
     return svg;
   }
   function artClass(card, faction = renderingFaction()) {
+    if (card.key === "decoy" && faction === "udul") return "art-udul_decoy";
     return card.key === "horn" && ["shiron", "skone", "ellifarn", "udul"].includes(faction) ? `art-${faction}_horn` : `art-${card.key}`;
   }
   function renderLandingBacks() {
@@ -589,6 +592,24 @@
     if (value && value.textContent !== String(power)) {
       value.textContent = power;
       value.style.setProperty("--power-digits", String(String(power).length));
+    }
+    const spiritSeal = result.querySelector('[data-ability="ensoulment"]');
+    let souls = spiritSeal?.querySelector(".ensoulment-counter");
+    if (spiritSeal && card.ensoulment_souls !== undefined) {
+      if (!souls) { souls = node("span", "ensoulment-counter"); spiritSeal.append(souls); }
+      souls.textContent = "";
+      souls.style.setProperty("--soul-empty", `${100 - Math.min(3, card.ensoulment_souls) * 100 / 3}%`);
+      const label = t("Души: {0} / 3", Math.min(3, card.ensoulment_souls));
+      souls.setAttribute("aria-label", label);
+      spiritSeal.classList.add("has-soul-count");
+      spiritSeal.dataset.tooltip = `${abilityName("ensoulment", options.faction || renderingFaction())} · ${label}`;
+      spiritSeal.setAttribute("aria-label", spiritSeal.dataset.tooltip);
+    } else {
+      souls?.remove(); spiritSeal?.classList.remove("has-soul-count");
+      if (spiritSeal) {
+        spiritSeal.dataset.tooltip = abilityName("ensoulment", options.faction || renderingFaction());
+        spiritSeal.setAttribute("aria-label", spiritSeal.dataset.tooltip);
+      }
     }
     result.onclick = event => {
       event.stopPropagation();
@@ -1699,7 +1720,7 @@
     const levy = game.pending.kind === "levy";
     const custom = Array.isArray(game.pending.cards);
     const ownDiscard = custom ? game.pending.cards : game.players[levy ? 1 - state.me : state.me].discard;
-    document.querySelector("#choice-dialog .eyebrow").textContent = levy ? t("Посмертная повинность") : t(factionKey(game.players[state.me].leader) === "udul" ? "Возрождение" : "Способность Лекаря");
+    document.querySelector("#choice-dialog .eyebrow").textContent = levy ? t("Посмертная повинность") : game.pending.source === "Одухотворение" ? t("Одухотворение") : t(factionKey(game.players[state.me].leader) === "udul" ? "Возрождение" : "Способность Лекаря");
     document.querySelector("#choice-dialog h2").textContent = levy ? t("Забрать отряд в руку") : t("Вернуть отряд на поле");
     document.querySelector("#choice-dialog .muted").textContent = levy ? t("Выберите обычный отряд из отбоя соперника.") : t("Выберите отряд из сброса. Для подвижного отряда также выберите линию.");
     if (custom) {

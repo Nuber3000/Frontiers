@@ -213,13 +213,13 @@ class SkoneTests(unittest.TestCase):
             game.players[0].leader_blocked = True
             rolf = put(game, 0, "skone_sailor")
             enemy = put(game, 1, "skone_sailor")
-            for keys, expected in (([], 4), (["rain"], 4), (["frost", "fog", "rain"], 4),
-                                   (["storm"], 8), (["rain", "frost", "fog", "storm", "storm"], 8)):
+            for keys, expected in (([], 5), (["rain"], 5), (["frost", "fog", "rain"], 5),
+                                   (["storm"], 10), (["rain", "frost", "fog", "storm", "storm"], 10)):
                 game.weather = [WeatherEffect(i % 2, key) for i, key in enumerate(keys)]
                 self.assertEqual(game.strengths(0)[rolf.id], expected)
                 self.assertEqual(game.strengths(1)[enemy.id], expected)
             game._clear_weather()
-            self.assertEqual(game.strengths(0)[rolf.id], 4)
+            self.assertEqual(game.strengths(0)[rolf.id], 5)
 
     def test_stormborn_stacks_with_card_leader_and_unit_row_boosts(self):
         for source in ("card", "leader", "unit"):
@@ -232,12 +232,12 @@ class SkoneTests(unittest.TestCase):
             else:
                 put(game, 0, "skone_bard")
             game.weather = [WeatherEffect(1, "storm"), WeatherEffect(1, "rain")]
-            self.assertEqual(game.strengths(0)[rolf.id], 16)
+            self.assertEqual(game.strengths(0)[rolf.id], 20)
             # Прилив сил входит в силу, удваиваемую Штормом и усилением ряда.
             put(game, 0, "siege_expert")
-            self.assertEqual(game.strengths(0)[rolf.id], 20)
+            self.assertEqual(game.strengths(0)[rolf.id], 24)
             game._clear_weather()
-            self.assertEqual(game.strengths(0)[rolf.id], 10)
+            self.assertEqual(game.strengths(0)[rolf.id], 12)
 
     def test_stormborn_can_be_destroyed_by_scorch(self):
         game = fixture(["scorch"], ["knight"], "skone_storm")
@@ -259,11 +259,11 @@ class SkoneTests(unittest.TestCase):
         for card in cards:
             self.assertIn("stormborn", CATALOG[card.key].abilities)
         game.weather = [WeatherEffect(1, key) for key in ("frost", "fog", "rain")]
-        self.assertEqual([game.strengths(0)[c.id] for c in cards], [6, 4, 4, 6, 4, 4, 4])
+        self.assertEqual([game.strengths(0)[c.id] for c in cards], [6, 5, 5, 6, 4, 4, 4])
         game.weather.append(WeatherEffect(1, "storm"))
-        self.assertEqual([game.strengths(0)[c.id] for c in cards], [12, 8, 8, 12, 8, 8, 8])
+        self.assertEqual([game.strengths(0)[c.id] for c in cards], [12, 10, 10, 12, 8, 8, 8])
         game.players[0].leader_horn.update(Row)
-        self.assertEqual([game.strengths(0)[c.id] for c in cards], [24, 16, 16, 24, 16, 16, 16])
+        self.assertEqual([game.strengths(0)[c.id] for c in cards], [24, 20, 20, 24, 16, 16, 16])
 
     def test_chaos_returns_all_discards_including_heroes_and_specials(self):
         game = fixture(["skone_heir"], ["knight"], "skone_chaos")

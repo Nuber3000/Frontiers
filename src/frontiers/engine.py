@@ -70,8 +70,7 @@ class Game:
         for side, player in enumerate(game.players):
             if LEADERS[player.leader].get("passive"):
                 player.leader_used = True
-            if player.leader == "shiron_nullify" and not LEADERS[game.players[1 - side].leader].get("passive"):
-                game.players[1 - side].leader_blocked = True
+        game._sync_leader_blocks()
         for player, keys in zip(game.players, decks):
             player.deck = [game._new_card(key) for key in keys]
             rng.shuffle(player.deck)
@@ -84,6 +83,14 @@ class Game:
                 break
         game._log("Матч начался. Подтвердите начальную руку.")
         return game
+
+    def _sync_leader_blocks(self) -> None:
+        for side, player in enumerate(self.players):
+            player.leader_blocked = (
+                self.players[1 - side].leader == "shiron_nullify"
+                and not LEADERS[player.leader].get("passive")
+                and (LEADERS[player.leader]["faction"] != "udul" or self.round_number in (1, 3))
+            )
 
     @staticmethod
     def _is_ellifarn(player: MatchPlayer) -> bool:
@@ -303,7 +310,7 @@ class Game:
                 "card": {**self._card_view(card), "strength": definition.strength},
                 "side": side, "row": row.value,
             })
-            self._execute_units({card.id})
+            self._execute_units({card.id}, victim_owners={card.id: actor})
         self._transform()
         if spy:
             count = self._draw(self.players[actor], 2)
@@ -425,7 +432,16 @@ class Game:
         highest = max(value for value, _ in candidates)
         self._execute_units({card_id for value, card_id in candidates if value == highest})
 
-    def _execute_units(self, victims: set[str]) -> None:
+    def _execute_units(self, victims: set[str], *, victim_owners: dict[str, int] | None = None) -> None:
+        deaths = [0, 0]
+        for side, player in enumerate(self.players):
+            for item in player.board:
+                if item.card.id in victims:
+                    # Incoming spies belong to the opposing actor, despite landing on our side.
+                    owner = (victim_owners or {}).get(item.card.id, side)
+                    deaths[owner] += 1
+        witches = [[item for item in player.board if "ensoulment" in CATALOG[item.card.key].abilities]
+                   for player in self.players]
         for player in self.players:
             if player.leader == "udul_souls":
                 player.souls = min(SOUL_LIMIT, player.souls + len(victims))
@@ -443,6 +459,13 @@ class Game:
                 if definition.summon_to:
                     summons.append((index, definition.summon_to))
             player.board = survivors
+        for side, cards in enumerate(witches):
+            survivor_ids = {item.card.id for item in self.players[side].board}
+            for item in cards:
+                if item.card.id in survivor_ids:
+                    item.ensoulment_souls += deaths[1 - side]
+                    if item.ensoulment_souls >= 3 and not self._medic_targets(side):
+                        item.ensoulment_souls = 0
         for index, key in summons:
             self._place_unit(index, self._new_card(key), CATALOG[key].rows[0])
 
@@ -470,6 +493,8 @@ class Game:
         player = self.players[actor]
         if player.leader_used or player.leader_blocked:
             raise RuleError("Способность лидера использована или заблокирована.")
+        if LEADERS[player.leader].get("passive"):
+            raise RuleError("Эта способность лидера действует пассивно с начала матча.")
         if player.leader.startswith("udul_"):
             kind = {"udul_rite": "weather", "udul_sacrifice": "sacrifice",
                     "udul_necromancy": "necromancy", "udul_spirit": "horn", "udul_souls": "draw"}[player.leader]
@@ -477,8 +502,8 @@ class Game:
                 if player.souls < SOUL_LIMIT:
                     raise RuleError("Для способности нужно собрать не менее трёх душ.")
                 player.souls = 0
-            if kind != "sacrifice" or sum(self._can_use_card(player, card) for card in player.hand) >= 2:
-                self.selection = {"kind": kind, "remaining": 2 if kind == "sacrifice" else 1,
+            if kind != "sacrifice" or any(self._can_use_card(player, card) for card in player.hand):
+                self.selection = {"kind": kind, "remaining": 1,
                                   "source": LEADERS[player.leader]["name"]}
         elif player.leader == "academy":
             self._leader_boost(actor, Row.SIEGE)
@@ -583,9 +608,13 @@ class Game:
         self.selection["remaining"] -= 1
         if self.selection["remaining"] == 0:
             if kind == "sacrifice":
-                self.selection.update(kind="draw", remaining=1)
-            else:
-                self.selection = None
+                targets = [item for item in player.deck if self._can_use_card(player, item)]
+                if targets:
+                    drawn = self.rng.choice(targets)
+                    player.deck.remove(drawn)
+                    player.hand.append(drawn)
+                    self._log("{0}: {1} берёт одну карту из колоды.", self.selection["source"], player.name, translate=(0,))
+            self.selection = None
 
     def _leader_boost(self, actor: int, row: Row) -> None:
         # An occupied slot makes the effect a no-op, but the leader is still spent.
@@ -597,7 +626,33 @@ class Game:
         return [item for item in player.board
                 if not CATALOG[item.card.key].hero and len(CATALOG[item.card.key].rows) == 2]
 
+    def _ready_ensoulment(self, actor: int) -> PlacedCard | None:
+        if self.players[actor].passed or not self._medic_targets(actor):
+            return None
+        return next((item for item in self.players[actor].board
+                     if "ensoulment" in CATALOG[item.card.key].abilities and item.ensoulment_souls >= 3), None)
+
+    def _queue_ensoulment(self, actor: int) -> bool:
+        if not self._medic_targets(actor):
+            for card in self.players[actor].board:
+                if "ensoulment" in CATALOG[card.card.key].abilities and card.ensoulment_souls >= 3:
+                    card.ensoulment_souls = 0
+            return False
+        item = self._ready_ensoulment(actor)
+        if item is None:
+            return False
+        item.ensoulment_souls -= 3
+        self.pending.append("Одухотворение")
+        self.pending_actors.append(actor)
+        return True
+
+    def _begin_ensoulment_turn(self) -> None:
+        if self._queue_ensoulment(self.turn):
+            self.round_resume_turn = self.turn
+            self._resolve_pending()
+
     def _finish_action(self, actor: int) -> None:
+        self._queue_ensoulment(actor)
         if self._resolve_pending():
             return
         if self.round_resume_turn is not None:
@@ -610,6 +665,7 @@ class Game:
             return
         opponent = 1 - actor
         self.turn = opponent if not self.players[opponent].passed else actor
+        self._begin_ensoulment_turn()
 
     def _resolve_pending(self) -> bool:
         if self.selection:
@@ -631,13 +687,16 @@ class Game:
         self._auto_pass_empty()
         if all(player.passed for player in self.players):
             self._end_round()
+            return
         elif self.players[self.turn].passed:
             self.turn = 1 - self.turn
+        if self.phase == "playing":
+            self._begin_ensoulment_turn()
 
     def _auto_pass_empty(self) -> None:
         for index, player in enumerate(self.players):
             if not player.passed and (player.leader_used or player.leader_blocked or (
-                    player.leader == "udul_souls" and player.souls < SOUL_LIMIT)) and not self._play_moves(index):
+                    player.leader == "udul_souls" and player.souls < SOUL_LIMIT)) and not self._play_moves(index) and not self._ready_ensoulment(index):
                 player.passed = True
                 self._log("{0}: доступные карты закончились, автоматический пас.", player.name)
 
@@ -672,9 +731,10 @@ class Game:
         for index, player in enumerate(self.players):
             player.revealed.clear()
             candidates = [item for item in player.board if CATALOG[item.card.key].kind == "unit"]
-            survivor = self.rng.choice(candidates) if candidates and LEADERS[player.leader]["faction"] == "udul" else None
+            keep = (2 if player.leader == "udul_resilience" and not player.leader_blocked else 1) if LEADERS[player.leader]["faction"] == "udul" else 0
+            survivors = self.rng.sample(candidates, min(keep, len(candidates)))
             for item in player.board:
-                if item is survivor:
+                if item in survivors:
                     self._log("Удул Сурэг: «{0}» остаётся на следующий раунд.", CATALOG[item.card.key].name, translate=(0,))
                     continue
                 definition = CATALOG[item.card.key]
@@ -682,9 +742,7 @@ class Game:
                     summons.append((index, definition.summon_to))
                 player.discard.append(item.card)
             player.discard.extend(item.card for item in player.specials)
-            player.board.clear()
-            if survivor is not None:
-                player.board.append(survivor)
+            player.board[:] = [item for item in player.board if item in survivors]
             player.specials.clear()
             player.leader_horn.clear()
         self._clear_weather()
@@ -693,7 +751,8 @@ class Game:
         for player in self.players:
             player.passed = False
             if LEADERS[player.leader]["faction"] == "udul":
-                player.leader_used = False
+                player.leader_used = bool(LEADERS[player.leader].get("passive"))
+        self._sync_leader_blocks()
         for index, key in summons:
             self._place_unit(index, self._new_card(key), CATALOG[key].rows[0])
         self._log("Раунд {0}. Первый ход: {1}.", self.round_number, self.players[self.turn].name)
@@ -803,7 +862,7 @@ class Game:
                 "deck_count": len(player.deck), "hand_count": len(player.hand),
                 "discard": [self._card_view(card) for card in player.discard],
                 "board": [{**self._card_view(item.card), "row": item.row.value,
-                           "strength": powers[item.card.id]} for item in player.board],
+                           "strength": powers[item.card.id], "ensoulment_souls": item.ensoulment_souls} for item in player.board],
                 "specials": [{**self._card_view(item.card), "row": item.row.value}
                              for item in player.specials],
                 "leader_horn": [row.value for row in ROWS if row in player.leader_horn],

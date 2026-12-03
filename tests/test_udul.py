@@ -95,22 +95,14 @@ class UdulTests(unittest.TestCase):
         self.assertIsNone(game.selection)
         self.assertEqual(game.turn, 1)
 
-    def test_sacrifice_requires_two_distinct_discards_then_one_deck_card(self):
-        game = self.leader(self.game("udul_sacrifice", ("udul_mauler", "frost", "udul_horde"), ("udul_hero_warlord",)))
-        discarded = game.players[0].hand[0].id
+    def test_sacrifice_discards_one_and_draws_without_a_second_choice(self):
+        game = self.leader(self.game("udul_sacrifice", ("udul_mauler", "frost"), ("udul_hero_warlord",)))
         game = self.choose(game, "udul_mauler")
-        self.assertEqual(game.turn, 0)
-        self.assertEqual(game.selection["remaining"], 1)
-        with self.assertRaises(RuleError):
-            game.act(0, {"type": "choose", "card_id": discarded}, game.version)
-        game = self.choose(game, "frost")
-        self.assertEqual(game.selection["kind"], "draw")
-        self.assertEqual(game.turn, 0)
-        game = self.choose(game, "udul_hero_warlord")
-        self.assertEqual([card.key for card in game.players[0].hand], ["udul_horde", "udul_hero_warlord"])
-        self.assertEqual([card.key for card in game.players[0].discard], ["udul_mauler", "frost"])
+        self.assertIsNone(game.selection)
+        self.assertEqual([card.key for card in game.players[0].hand], ["frost", "udul_hero_warlord"])
+        self.assertEqual([card.key for card in game.players[0].discard], ["udul_mauler"])
         self.assertEqual(game.turn, 1)
-        self.assertFalse(any("Громар" in line for line in game.view(1)["events"]), "A secret deck choice leaked into the log")
+        self.assertFalse(any("Громар" in line for line in game.view(1)["events"]))
 
     def test_scorch_units_and_leaders_also_collect_souls(self):
         game = fixture(["udul_mauler"], ["udul_executioner"], "udul_souls", "ellifarn_fury")
@@ -258,7 +250,7 @@ class UdulTests(unittest.TestCase):
     def test_empty_targets_do_not_stall_the_game(self):
         for leader in ("udul_rite", "udul_sacrifice", "udul_necromancy", "udul_spirit", "udul_souls"):
             with self.subTest(leader=leader):
-                game = self.game(leader)
+                game = self.game(leader, hand=())
                 game.players[0].souls = 3
                 game = self.leader(game)
                 self.assertIsNone(game.selection)
