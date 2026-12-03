@@ -9,6 +9,36 @@ import re
 
 STATIC = Path(__file__).with_name("static")
 PUBLIC_EN: dict[str, str] = {}
+SITE_VERIFICATION = {
+    "https://frontiersgame.top": {
+        "google-site-verification": "JL1tf2tsJsAh_j0kxgBcJQxokhvOtdV8KJqrefXslEo",
+        "yandex-verification": "4e5bdf5025660e3b",
+    },
+}
+
+
+def verification_values(origin, google="", yandex=""):
+    """Public ownership tokens travel with the official site's release image."""
+    class MetaValues(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.values = {}
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "meta" and attrs.get("content"):
+                self.values[attrs.get("name")] = attrs["content"]
+
+    defaults = SITE_VERIFICATION.get(origin, {})
+    values = []
+    for name, value in (("google-site-verification", google), ("yandex-verification", yandex)):
+        value = value.strip()
+        if re.match(r"<meta\b", value, re.I):
+            parser = MetaValues()
+            parser.feed(value)
+            value = parser.values.get(name, value).strip()
+        values.append(value or defaults.get(name, ""))
+    return tuple(values)
 
 
 def copy(ru: str, en: str) -> str:

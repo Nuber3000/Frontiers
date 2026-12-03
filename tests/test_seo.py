@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 
 from fastapi.testclient import TestClient
 from frontiers.app import create_app
-from frontiers.public_pages import PUBLIC_EN, translations
+from frontiers.public_pages import PUBLIC_EN, SITE_VERIFICATION, translations
 
 
 class Page(HTMLParser):
@@ -107,6 +107,31 @@ class SEOTests(unittest.TestCase):
                 self.assertEqual(page.find("meta", name="yandex-verification")[0]["content"], "yandex-test")
                 self.assertEqual(page.find("link", rel="canonical")[0]["href"], "https://example.test/ru/")
                 self.assertNotIn("frontiersgame.top", client.get("/sitemap.xml").text)
+
+    def test_official_verification_is_present_with_missing_or_empty_environment(self):
+        for token_env in ({}, {"FRONTIERS_GOOGLE_SITE_VERIFICATION": "", "FRONTIERS_YANDEX_VERIFICATION": " "}):
+            with patch.dict(os.environ, token_env, clear=True):
+                with TestClient(create_app()) as client:
+                    for path in ("/", "/ru/", "/en/"):
+                        page = Page(client.get(path).text)
+                        for name, value in SITE_VERIFICATION["https://frontiersgame.top"].items():
+                            self.assertEqual(page.find("meta", name=name)[0]["content"], value)
+
+    def test_other_domains_do_not_receive_official_ownership_tokens(self):
+        with patch.dict(os.environ, {"FRONTIERS_PUBLIC_ORIGIN": "https://example.test"}, clear=True):
+            with TestClient(create_app()) as client:
+                page = Page(client.get("/").text)
+                for name in ("google-site-verification", "yandex-verification"):
+                    self.assertFalse(page.find("meta", name=name))
+
+    def test_full_verification_tags_are_accepted_as_environment_values(self):
+        with patch.dict(os.environ, {
+                "FRONTIERS_GOOGLE_SITE_VERIFICATION": '<meta name="google-site-verification" content="new-google-code" />',
+                "FRONTIERS_YANDEX_VERIFICATION": '<meta name="yandex-verification" content="new-yandex-code" />'}):
+            with TestClient(create_app()) as client:
+                page = Page(client.get("/").text)
+                self.assertEqual(page.find("meta", name="google-site-verification")[0]["content"], "new-google-code")
+                self.assertEqual(page.find("meta", name="yandex-verification")[0]["content"], "new-yandex-code")
 
     def test_public_responses_are_compressed_and_head_supported(self):
         response = self.client.get("/en/", headers={"Accept-Encoding": "gzip"})

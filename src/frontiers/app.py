@@ -24,7 +24,7 @@ from frontiers.catalog import STARTER_DECK, catalog_view
 from frontiers.engine import RuleError, StaleState
 from frontiers.matchmaking import Matchmaking
 from frontiers.rooms import RoomError, RoomStore
-from frontiers.public_pages import PAGES, page_path, render_page
+from frontiers.public_pages import PAGES, page_path, render_page, verification_values
 
 
 COOKIE = "frontiers_session"
@@ -90,8 +90,9 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     parsed_origin = urlparse(public_origin)
     if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc or parsed_origin.path or parsed_origin.query or parsed_origin.fragment:
         raise ValueError("FRONTIERS_PUBLIC_ORIGIN must be an HTTP(S) origin without a path")
-    google_verification = os.getenv("FRONTIERS_GOOGLE_SITE_VERIFICATION", "").strip()
-    yandex_verification = os.getenv("FRONTIERS_YANDEX_VERIFICATION", "").strip()
+    google_verification, yandex_verification = verification_values(
+        public_origin, os.getenv("FRONTIERS_GOOGLE_SITE_VERIFICATION", ""),
+        os.getenv("FRONTIERS_YANDEX_VERIFICATION", ""))
 
     @asynccontextmanager
     async def lifespan(application):
