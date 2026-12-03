@@ -1,7 +1,7 @@
 "use strict";
 
 window.FrontiersI18n = (() => {
-  const english = Object.freeze({
+  const gameEnglish = Object.freeze({
   "В руке: {0}": "Hand: {0}",
   "Колода: {0}": "Deck: {0}",
   "Королевство рыцарских орденов и живописных крепостей под властью Франциска II Мудрого.": "A kingdom of knightly orders and picturesque fortresses under the rule of Francis II the Wise.",
@@ -744,6 +744,9 @@ window.FrontiersI18n = (() => {
   "Выбрать": "Choose",
   "Сменить язык": "Switch language"
 });
+  const english = Object.freeze({...gameEnglish,
+    ...JSON.parse(document.getElementById("public-translations")?.textContent || "{}")});
+  const russian = new Map(Object.entries(english).map(([ru, en]) => [en, ru]));
   const preference = "frontiers.language";
   function browserLanguage() {
     const preferred = navigator.languages?.length ? navigator.languages : [navigator.language];
@@ -759,6 +762,11 @@ window.FrontiersI18n = (() => {
     const saved = localStorage.getItem(preference);
     if (saved === "ru" || saved === "en") language = saved;
   } catch {}
+  // An explicit language URL always wins over browser settings and old preferences.
+  const routeLanguage = /^\/(ru|en)(?:\/|$)/.exec(location.pathname)?.[1];
+  if (routeLanguage) language = routeLanguage;
+
+  function homePath() { return `/${language}/`; }
 
   function t(message, ...args) {
     const template = language === "en" && Object.hasOwn(english, message) ? english[message] : message;
@@ -779,21 +787,24 @@ window.FrontiersI18n = (() => {
   const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    const source = node.textContent.trim();
-    if (Object.hasOwn(english, source)) staticText.push({node, source, original: node.textContent});
+    if (["SCRIPT", "STYLE"].includes(node.parentElement?.tagName)) continue;
+    const rendered = node.textContent.trim();
+    const source = Object.hasOwn(english, rendered) ? rendered : russian.get(rendered);
+    if (source) staticText.push({node, source, rendered, original: node.textContent});
   }
   const attributes = [];
-  for (const element of document.querySelectorAll("[aria-label], [title], [placeholder]")) {
-    for (const name of ["aria-label", "title", "placeholder"]) {
-      const source = element.getAttribute(name);
-      if (source && Object.hasOwn(english, source)) attributes.push({element, name, source});
+  for (const element of document.querySelectorAll("[aria-label], [data-tooltip], [placeholder], [alt], meta[name=description], meta[property='og:title'], meta[property='og:description'], meta[name='twitter:title'], meta[name='twitter:description']")) {
+    for (const name of ["aria-label", "data-tooltip", "placeholder", "alt", "content"]) {
+      const rendered = element.getAttribute(name);
+      const source = Object.hasOwn(english, rendered) ? rendered : russian.get(rendered);
+      if (source) attributes.push({element, name, source});
     }
   }
 
   function apply() {
     document.documentElement.lang = language;
-    for (const {node, source, original} of staticText) {
-      if (node.isConnected) node.textContent = original.replace(source, t(source));
+    for (const {node, source, rendered, original} of staticText) {
+      if (node.isConnected) node.textContent = original.replace(rendered, t(source));
     }
     for (const {element, name, source} of attributes) {
       if (element.isConnected) element.setAttribute(name, t(source));
@@ -803,11 +814,29 @@ window.FrontiersI18n = (() => {
     const label = language === "ru" ? "Switch to English" : "Переключить на русский";
     button.setAttribute("aria-label", label);
     button.dataset.tooltip = label;
+    for (const link of document.querySelectorAll("a[data-local-path]")) {
+      link.href = homePath() + link.dataset.localPath;
+    }
+    // Keep a room invite and hash intact when choosing a language, without leaving a match.
+    history.replaceState(null, "", homePath() + location.search + location.hash);
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) {
+      const url = new URL(canonical.href); url.pathname = homePath();
+      canonical.href = url.href;
+      document.querySelector('meta[property="og:url"]').content = url.href;
+      document.querySelector('meta[property="og:locale"]').content = language === "ru" ? "ru_RU" : "en_US";
+    }
   }
 
   function toggle() {
     language = language === "ru" ? "en" : "ru";
     try { localStorage.setItem(preference, language); } catch {}
+    apply();
+  }
+
+  function setLanguage(next) {
+    if (next !== "ru" && next !== "en") return;
+    language = next;
     apply();
   }
 
@@ -821,5 +850,5 @@ window.FrontiersI18n = (() => {
   }
 
   apply();
-  return {t, errorText, toggle, catalog, get language() { return language; }};
+  return {t, errorText, toggle, setLanguage, catalog, homePath, get language() { return language; }};
 })();

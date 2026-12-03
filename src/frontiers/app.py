@@ -15,7 +15,8 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -23,6 +24,7 @@ from frontiers.catalog import STARTER_DECK, catalog_view
 from frontiers.engine import RuleError, StaleState
 from frontiers.matchmaking import Matchmaking
 from frontiers.rooms import RoomError, RoomStore
+from frontiers.public_pages import PAGES, page_path, render_page
 
 
 COOKIE = "frontiers_session"
@@ -84,6 +86,12 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     cookie_secure = (os.getenv("FRONTIERS_SECURE_COOKIES", "0").lower() in {"1", "true", "yes"}
                      if secure_cookies is None else secure_cookies)
     metrics_token = os.getenv("FRONTIERS_METRICS_TOKEN", "").strip()
+    public_origin = os.getenv("FRONTIERS_PUBLIC_ORIGIN", "https://frontiersgame.top").rstrip("/")
+    parsed_origin = urlparse(public_origin)
+    if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc or parsed_origin.path or parsed_origin.query or parsed_origin.fragment:
+        raise ValueError("FRONTIERS_PUBLIC_ORIGIN must be an HTTP(S) origin without a path")
+    google_verification = os.getenv("FRONTIERS_GOOGLE_SITE_VERIFICATION", "").strip()
+    yandex_verification = os.getenv("FRONTIERS_YANDEX_VERIFICATION", "").strip()
 
     @asynccontextmanager
     async def lifespan(application):
@@ -101,6 +109,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                 await task
 
     app = FastAPI(title="Frontiers", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.state.rooms = room_store
 
     @app.middleware("http")
@@ -117,6 +126,10 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
             "frame-ancestors 'none'; form-action 'self'")
         response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats")) else "no-cache"
+        if request.url.path.startswith(("/api/", "/ws/")) or request.url.path in {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/healthz", "/metrics"} or "room" in request.query_params:
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        if "room" in request.query_params:
+            response.headers["Cache-Control"] = "no-store"
         if response.status_code in {200, 206, 304} and request.url.path.startswith("/static/pyodide-0.29.3/"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
@@ -293,9 +306,40 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                 room.disconnect(side, socket)
                 await room.broadcast()
 
-    @app.get("/", include_in_schema=False)
+    @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+    async def robots():
+        # Do not disallow noindex URLs: crawlers must fetch their indexing headers.
+        return Response(f"User-agent: *\nAllow: /\nSitemap: {public_origin}/sitemap.xml\n", media_type="text/plain")
+
+    @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+    async def sitemap():
+        from xml.sax.saxutils import escape
+        urls = "".join(f"<url><loc>{escape(public_origin + page_path(lang, page))}</loc></url>"
+                       for lang in ("ru", "en") for page in PAGES)
+        return Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>', media_type="application/xml")
+
+    @app.api_route("/static/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+    async def legacy_index(request: Request):
+        return RedirectResponse("/" + ("?" + request.url.query if request.url.query else ""), status_code=301)
+
+    def public_page(language, page=""):
+        return HTMLResponse(render_page(language, page, public_origin, google_verification, yandex_verification),
+                            headers={"Content-Language": language})
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def index():
-        return FileResponse(STATIC / "index.html")
+        # x-default: useful English HTML even without JS; the browser selects a localized URL.
+        return public_page("en")
+
+    def page_handler(language, page):
+        async def handler():
+            return public_page(language, page)
+        return handler
+
+    for language in ("ru", "en"):
+        for page in PAGES:
+            app.add_api_route(page_path(language, page), page_handler(language, page),
+                              methods=["GET", "HEAD"], include_in_schema=False)
 
     app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
     return app

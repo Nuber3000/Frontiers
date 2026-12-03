@@ -36,7 +36,6 @@
   let connected = false, busy = false, pendingVersion = null, reconnectDelay = 700;
   let retryTimer = null, heartbeat = null, toastTimer = null;
   let deckFilter = "all";
-  let changingFullscreen = false;
   let starterChoice = null, starterMatch = null;
   let mulliganIndex = 0, resultDismissed = false, resultSignature = "";
   let resultMinimized = false, resultTimer = null, resultReadyAt = 0;
@@ -276,28 +275,7 @@
     toastTimer = setTimeout(() => { $("toast").hidden = true; }, 6000);
   }
   function syncFullscreen() {
-    const active = !!document.fullscreenElement;
-    const toggle = $("fullscreen-button");
-    toggle.hidden = !document.fullscreenEnabled || typeof document.documentElement.requestFullscreen !== "function";
-    toggle.disabled = changingFullscreen;
-    toggle.setAttribute("aria-pressed", String(active));
-    toggle.setAttribute("aria-label", active ? t("Выйти из полноэкранного режима") : t("На весь экран"));
-    toggle.dataset.tooltip = active ? t("Выйти из полноэкранного режима (Esc)") : t("На весь экран");
-    toggle.replaceChildren(icon(active ? "collapse" : "expand"));
-  }
-  async function toggleFullscreen() {
-    if (changingFullscreen) return;
-    changingFullscreen = true;
-    syncFullscreen();
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      toast(t("Браузер не разрешил сменить режим экрана."));
-    } finally {
-      changingFullscreen = false;
-      syncFullscreen();
-    }
+    window.FrontiersNavigation.syncFullscreen();
   }
   async function api(path, body, signal) {
     const response = await fetch(path, {
@@ -382,6 +360,8 @@
     }
   }
   function receive(next, skipPresentation = false) {
+    const showingGame = !window.FrontiersNavigation.articleActive;
+    if (!showingGame) skipPresentation = true;
     const freshRoom = !state || state.code !== next.code;
     if (!freshRoom && next.revision < state.revision) return;
     if (opponentPresentation && !skipPresentation) {
@@ -431,10 +411,12 @@
       if ($("result-dialog").open) $("result-dialog").close();
     }
     if (pendingVersion !== null && next.game?.version > pendingVersion) pendingVersion = null;
-    if (!freshRoom) collectScorchedCards(previous, next);
+    if (!freshRoom && showingGame) collectScorchedCards(previous, next);
     state = next;
-    audio.observe(freshRoom ? null : previous, next);
-    weatherEffects.observe(freshRoom ? null : previous, next);
+    if (showingGame) {
+      audio.observe(freshRoom ? null : previous, next);
+      weatherEffects.observe(freshRoom ? null : previous, next);
+    }
     if (!next.tutorial) locally(() => profile.record(next));
     document.body.dataset.revision = String(next.revision);
     document.body.dataset.gameVersion = String(next.game?.version ?? -1);
@@ -442,12 +424,12 @@
     if (state.game?.players[state.me].mulligan_done) swaps.clear();
     if (!localWorker && !state.tutorial_deck) {
       writeStorage("frontiers.room", state.code);
-      history.replaceState(null, "", `/?room=${encodeURIComponent(state.code)}`);
+      if (showingGame) history.replaceState(null, "", `${i18n.homePath()}?room=${encodeURIComponent(state.code)}`);
     }
-    announceChanges(freshRoom ? null : previous, next);
+    if (showingGame) announceChanges(freshRoom ? null : previous, next);
     render();
     const mine = next.game?.players[next.me];
-    if (!freshRoom && mine?.leader === "shiron_spy" && mine.leader_used && !mine.leader_blocked &&
+    if (showingGame && !freshRoom && mine?.leader === "shiron_spy" && mine.leader_used && !mine.leader_blocked &&
         previous?.game && !previous.game.players[next.me].leader_used) showIntel(mine.revealed || []);
   }
 
@@ -859,6 +841,7 @@
   }
 
   function render() {
+    if (window.FrontiersNavigation.articleActive) return;
     if (!state?.tutorial_deck) tutorial?.endDeck();
     const active = !!(state?.game && (state.game.phase !== "finished" || !resultDismissed));
     const wasActive = document.body.classList.contains("in-match");
@@ -1862,7 +1845,7 @@
       if (localWorker !== worker) return;
       connected = true; pendingVersion = null;
       closeChoice(); closeMulligan(); closeLeaderPreview();
-      history.replaceState(null, "", "/");
+      history.replaceState(null, "", i18n.homePath());
       status("Локальное обучение", "online");
       receive(next);
     } finally {
@@ -1901,7 +1884,7 @@
         }, 90000);
         next = await localRequest({type: "create", name, difficulty});
         $("bot-setup-dialog").close();
-        history.replaceState(null, "", "/");
+        history.replaceState(null, "", i18n.homePath());
         connected = true;
         status("Локальная игра", "online");
       } else {
@@ -1959,8 +1942,7 @@
     renderMatchSearch();
     pollMatchSearch(matchSearch, {name});
   }
-  $("language-button").addEventListener("click", () => {
-    i18n.toggle();
+  function refreshLanguage() {
     window.FrontiersRoomCounter.localize();
     audio.syncControls();
     status(connectionText, connectionMode);
@@ -1971,9 +1953,14 @@
     resultSignature = "";
     clearAnnouncements();
     render();
+  }
+  $("language-button").addEventListener("click", () => {
+    if (window.FrontiersNavigation.articleActive) return;
+    i18n.toggle();
+    refreshLanguage();
+    window.FrontiersNavigation.syncLocation();
   });
-  $("fullscreen-button").addEventListener("click", toggleFullscreen);
-  document.addEventListener("fullscreenchange", syncFullscreen);
+  window.addEventListener("frontiers:resume-game", refreshLanguage);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") scheduleScorchFrame();
     else {
@@ -2083,14 +2070,14 @@
   $("pass-button").addEventListener("click", () => send({type: "pass"}));
   $("concede-button").addEventListener("click", () => { if (confirm(t("Сдаться в этом матче?"))) send({type: "concede"}); });
   $("copy-invite").addEventListener("click", async () => {
-    const invite = `${location.origin}/?room=${state.code}`;
+    const invite = `${location.origin}${i18n.homePath()}?room=${state.code}`;
     try { await navigator.clipboard.writeText(invite); toast(t("Приглашение скопировано.")); }
     catch { const content = node("div"); content.append(node("h2", "", t("Приглашение другу"))); const input = node("input"); input.value = invite; input.readOnly = true; content.append(input); showInfo(content); input.select(); }
   });
   $("leave-view").addEventListener("click", () => {
     disconnect(); state = null; selected = null; swaps.clear(); dirtyDeck = false;
     try { localStorage.removeItem("frontiers.room"); } catch {}
-    history.replaceState(null, "", "/"); closeChoice(); status("Карточная дуэль для двоих"); render();
+    history.replaceState(null, "", i18n.homePath()); closeChoice(); status("Карточная дуэль для двоих"); render();
   });
   $("journal-button").addEventListener("click", () => {
     const content = node("div"); content.append(node("p", "eyebrow", t("Хроника дуэли")), node("h2", "", t("События матча")));
@@ -2184,7 +2171,6 @@
   }
 
   async function boot() {
-    audio.bindControls();
     syncFullscreen();
     new ResizeObserver(syncTableCardProportions).observe($("hand"));
     document.querySelector(".leader-portrait .card-art").replaceWith(leaderPortrait());

@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#241719">
   <link rel="icon" href="/static/images/common/favicon.svg" type="image/svg+xml" sizes="any">
-  <title>Frontiers — карточные дуэли</title>
+  <!-- SEO_HEAD -->
+  <!-- SEO_TRANSLATIONS -->
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/cards.css">
   <link rel="stylesheet" href="/static/artwork.css">
@@ -17,6 +18,7 @@
   <link rel="stylesheet" href="/static/ellifarn.css">
   <link rel="stylesheet" href="/static/udul.css">
   <link rel="stylesheet" href="/static/landing.css">
+  <link rel="stylesheet" href="/static/public.css">
   <script src="/static/i18n.js" defer></script>
   <script src="/static/scorch.js" defer></script>
   <script src="/static/weather.js" defer></script>
@@ -28,11 +30,12 @@
   <script src="/static/tutorial.js" defer></script>
   <script src="/static/landing-status.js" defer></script>
   <script src="/static/game-tooltips.js" defer></script>
+  <script src="/static/public-navigation.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Frontiers — главная"><span class="brand-mark">F</span><span>FRONTIERS<small>Карточные дуэли</small></span></a>
+    <a class="brand" data-local-path="" href="/" aria-label="Frontiers — главная"><span class="brand-mark">F</span><span>FRONTIERS<small>Карточные дуэли</small></span></a>
     <span id="connection" class="connection">Карточная дуэль для двоих</span>
     <div id="display-controls" class="display-controls">
       <button id="sound-button" type="button" aria-label="Настройки звука" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4 5 9H2v6h3l6 5Z"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="sound-muted" d="m16 9 6 6m0-6-6 6"/></svg></button>
@@ -43,10 +46,11 @@
   <main>
     <section id="landing" class="landing">
       <div class="introduction">
-        <h1>Карточная игра для двоих</h1>
+        <h1>Frontiers — карточная игра для двоих</h1>
         <p class="intro-copy">Собери колоду, пригласи друга и выбери, за какой раунд стоит сражаться. Одна рука — на весь матч.</p>
         <div id="faction-backs" class="hero-cards" aria-hidden="true"></div>
         <div class="feature-line"><span>2 игрока</span><span>3 боевые линии</span><span>До 3 раундов</span></div>
+        <!-- SEO_NAV -->
       </div>
       <form id="entry-form" class="entry-panel panel" novalidate>
         <h2>Начать игру</h2>

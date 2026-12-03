@@ -1,0 +1,74 @@
+/* Public pages share the game's palette without loading its runtime or card CSS. */
+:root { --scrollbar-track: #171314; --scrollbar-thumb: #80663c; --scrollbar-thumb-hover: #b18d4d; }
+* { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-track { background: var(--scrollbar-track); border-radius: 8px; }
+  *::-webkit-scrollbar-thumb { min-height: 32px; min-width: 32px; background: var(--scrollbar-thumb); border: 2px solid var(--scrollbar-track); border-radius: 8px; }
+  *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+  *::-webkit-scrollbar-corner { background: var(--scrollbar-track); }
+  *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+}
+[data-game-frame][hidden] { display: none !important; }
+body.public-page { display: block; height: auto; overflow: auto; }
+body.public-page > main.public-content { display: block; width: auto; min-height: 0; padding: 0 24px 48px; }
+body.public-page > footer { display: block; }
+#navigation-error { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); padding: 14px 20px; border: 1px solid #d2ac65; border-radius: 6px; background: #241c1d; color: #efe7d6; z-index: 10000; }
+.public-content { max-width: 1000px; margin: 0 auto; padding: 48px 24px; color: #ded2ba; line-height: 1.75; }
+.public-content section { margin: 0 0 36px; }
+.public-content h1, .public-content h2 { color: #efe7d6; font-family: Georgia, serif; line-height: 1.3; }
+.public-content h1 { font-size: clamp(30px, 5vw, 46px); }
+.public-content h2 { font-size: clamp(23px, 3vw, 30px); }
+.public-content p { max-width: 76ch; }
+.public-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin: 24px 0; font-size: 15px; line-height: 1.5; }
+.public-nav a, .public-page a { color: #d2ac65; text-underline-offset: 4px; }
+.public-nav a:hover, .public-page a:hover { color: #f0deac; }
+.public-nav a:focus-visible, .public-page a:focus-visible { outline: 2px solid #d2ac65; outline-offset: 5px; }
+.public-content figure { margin: 32px 0; }
+.public-content img { display: block; width: 100%; height: auto; border: 1px solid #493b34; border-radius: 6px; }
+.public-content figcaption { margin-top: 8px; color: #a79b8e; font-size: 14px; }
+body:not(.in-room) { height: auto; min-height: 100dvh; overflow: auto; }
+body:not(.in-room) #landing { height: auto; min-height: calc(100dvh - 156px); }
+#landing h1 { font-size: clamp(27px, 3.1vw, 43px); }
+#landing .public-nav { justify-content: center; }
+#landing .public-nav a[data-local-path] { padding: 8px 12px; border: 1px solid transparent; border-radius: 5px; background: transparent; text-decoration: none; }
+#landing .public-nav a[data-local-path]:hover { border-color: #d2ac65; background: #302627; }
+.in-room main > .public-content { display: none; }
+.public-page { margin: 0; color-scheme: dark; background: radial-gradient(ellipse at 70% 5%, #342020 0, transparent 55%), #171314; color: #ded2ba; font: 16px/1.75 "Segoe UI", Arial, sans-serif; }
+.public-header { width: 100%; max-width: none; margin: 0; padding: 24px clamp(12px, 1.4vw, 24px) 24px max(24px, calc(50% - 476px)); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.public-page .public-brand { font: bold 26px Georgia, serif; letter-spacing: 3px; text-decoration: none; }
+.public-page .public-content { padding-top: 0; }
+.public-page footer { padding: 24px; text-align: center; color: #a79b8e; }
+.public-page * { box-sizing: border-box; }
+.public-page button, .public-page input { font: inherit; }
+.public-page button { color: #efe7d6; border: 1px solid #493b34; border-radius: 6px; background: #302627; padding: 10px 15px; cursor: pointer; }
+.public-page button:hover { border-color: #d2ac65; }
+.public-page button:focus-visible, .public-page input:focus-visible { outline: 2px solid #d2ac65; outline-offset: 3px; }
+.public-page .display-controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.public-page .display-controls button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 2px; color: #d2ac65; background: #17140d66; font-size: 15px; }
+.public-page .display-controls button[hidden] { display: none; }
+.public-page .display-controls .icon { width: 20px; height: 20px; }
+.public-page #sound-button .sound-muted, .public-page #sound-button[data-muted="true"] .sound-waves { display: none; }
+.public-page #sound-button[data-muted="true"] .sound-muted { display: initial; }
+.public-page .sound-dialog { width: min(380px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto; padding: 26px; border: 1px solid #493b34; border-radius: 6px; background: #241c1d; color: #efe7d6; }
+.public-page .sound-dialog::backdrop { background: #000a; backdrop-filter: blur(4px); }
+.public-page .sound-dialog h2 { margin: 0 0 24px; font-size: 24px; }
+.public-page .sound-volume-label { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 10px; }
+.public-page .sound-channel { display: flex; align-items: center; gap: 12px; }
+.public-page .sound-channel input { min-width: 0; flex: 1; width: 100%; padding: 0; accent-color: #d2ac65; }
+.public-page .sound-mute { flex: 0 0 38px; width: 38px; height: 38px; padding: 7px; color: #d2ac65; }
+.public-page .sound-mute svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.public-page .sound-mute[aria-pressed="true"] { color: #a79b8e; }
+.public-page .sound-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.public-page .sound-actions .primary { color: #24190c; border-color: #d2ac65; background: #d2ac65; }
+@media (max-width: 660px) {
+  body.public-page > main.public-content { padding: 0 20px 28px; }
+  .public-header { padding: 16px 12px 16px 16px; gap: 12px; }
+  .public-page .public-brand { font-size: clamp(18px, 5.3vw, 26px); letter-spacing: 2px; white-space: nowrap; }
+  body:not(.in-room) #landing { min-height: 0; padding: 16px 0 24px; gap: 24px; }
+  #landing .public-nav { gap: 10px 18px; font-size: 14px; }
+  .public-content { padding: 28px 8px; }
+  .public-page .public-content { padding: 0 20px 28px; }
+  #landing h1 { display: block; font-size: 27px; }
+}

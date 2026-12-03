@@ -159,6 +159,8 @@ def run(output):
                 page.set_viewport_size({"width":390,"height":844})
                 page.screenshot(path=str(output / "sound-mobile-en.png"))
                 expect(page.locator("#sound-button")).not_to_have_attribute("title")
+                # Include hidden dialogs and dynamically created table/card controls.
+                expect(page.locator('[title], svg title')).to_have_count(0)
                 assert not errors, errors
                 browser.close()
         finally:

@@ -4,6 +4,10 @@ services:
   app:
     image: ghcr.io/nuber3000/frontiers:sha-aa278e0894fa40e722a0e3ff0f80b049585c62e2
     restart: unless-stopped
+    environment:
+      FRONTIERS_PUBLIC_ORIGIN: ${FRONTIERS_PUBLIC_ORIGIN:-https://frontiersgame.top}
+      FRONTIERS_GOOGLE_SITE_VERIFICATION: ${FRONTIERS_GOOGLE_SITE_VERIFICATION:-<meta name="google-site-verification" content="JL1tf2tsJsAh_j0kxgBcJQxokhvOtdV8KJqrefXslEo" />}
+      FRONTIERS_YANDEX_VERIFICATION: ${FRONTIERS_YANDEX_VERIFICATION:-<meta name="yandex-verification" content="4e5bdf5025660e3b" />}
 
     ports:
       - "127.0.0.1:8000:8000"
