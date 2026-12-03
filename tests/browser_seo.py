@@ -16,6 +16,31 @@ from playwright.sync_api import expect, sync_playwright
 from frontiers.app import create_app, STATIC
 
 
+def prepare_social_preview(browser, language):
+    captions = {
+        "ru": ("СТРАТЕГИЧЕСКИЕ КАРТОЧНЫЕ ДУЭЛИ", "Одна рука. Три линии.<br>Твоя стратегия.", "Играть бесплатно"),
+        "en": ("STRATEGIC CARD DUELS", "One hand. Three rows.<br>Your strategy.", "Play free"),
+    }
+    caption, message, action = captions[language]
+    def asset(name):
+        return "data:image/webp;base64," + base64.b64encode((STATIC / "images" / name).read_bytes()).decode()
+    markup = '''<!doctype html><html lang="{{language}}"><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box}body{margin:0;width:1200px;height:630px;background:radial-gradient(ellipse at 75% 30%,#513c26,#171314 75%);color:#efe7d6;font-family:Georgia,serif;overflow:hidden}
+    main{padding:90px 70px;width:760px}small{color:#d2ac65;font:18px Arial;letter-spacing:5px}h1{font-size:76px;letter-spacing:5px;margin:32px 0 18px}p{font-size:32px;line-height:1.4;margin:0 0 40px}.url{font:20px Arial;color:#d2ac65}.cards{position:absolute;left:800px;top:125px;display:flex;gap:12px;transform:rotate(8deg)}img{width:205px;height:330px;object-fit:cover;border:2px solid #b08a4f;border-radius:10px;box-shadow:0 20px 50px #0009}.cards img+img{margin-top:110px;margin-left:-80px;transform:rotate(-18deg)}
+    </style></head><body><main><small>{{caption}}</small><h1>FRONTIERS</h1><p>{{message}}</p><span class="url">{{action}} · frontiersgame.top</span></main><div class="cards"><img src="{{champion}}"><img src="{{ranger}}"></div></body></html>'''
+    for key, value in {"language": language, "caption": caption, "message": message, "action": action,
+                       "champion": asset("burgundy/champion.webp"), "ranger": asset("skone/ranger.webp")}.items():
+        markup = markup.replace("{{" + key + "}}", value)
+    preview = browser.new_page(viewport={"width": 1200, "height": 630}, device_scale_factor=1)
+    try:
+        preview.set_content(markup)
+        preview.evaluate("async () => { await document.fonts.ready; await Promise.all([...document.images].map(img => img.decode())); }")
+        name = "social-preview-ru.jpg" if language == "ru" else "social-preview.jpg"
+        preview.screenshot(path=str(STATIC / "images/common" / name), type="jpeg", quality=90)
+    finally:
+        preview.close()
+
+
 def check_persistent_navigation(browser, origin, errors):
     # Observe the real HTMLAudioElement, keeping playback and the browser's fullscreen API intact.
     for start in ("/ru/", "/ru/guide"):
@@ -138,15 +163,8 @@ def run(prepare_previews=False):
                 errors = []
                 check_persistent_navigation(browser, origin, errors)
                 if prepare_previews:
-                    preview = browser.new_page(viewport={"width": 1200, "height": 630}, device_scale_factor=1)
-                    def asset(name):
-                        return "data:image/webp;base64," + base64.b64encode((STATIC / "images" / name).read_bytes()).decode()
-                    preview.set_content('''<!doctype html><html><head><style>
-                    *{box-sizing:border-box}body{margin:0;width:1200px;height:630px;background:radial-gradient(ellipse at 75% 30%,#513c26,#171314 75%);color:#efe7d6;font-family:Georgia,serif;overflow:hidden}
-                    main{padding:90px 70px;width:760px}small{color:#d2ac65;font:18px Arial;letter-spacing:5px}h1{font-size:76px;letter-spacing:5px;margin:32px 0 18px}p{font-size:32px;line-height:1.4;margin:0 0 40px}.url{font:20px Arial;color:#d2ac65}.cards{position:absolute;left:800px;top:125px;display:flex;gap:12px;transform:rotate(8deg)}img{width:205px;height:330px;object-fit:cover;border:2px solid #b08a4f;border-radius:10px;box-shadow:0 20px 50px #0009}.cards img+img{margin-top:110px;margin-left:-80px;transform:rotate(-18deg)}
-                    </style></head><body><main><small>STRATEGIC CARD DUELS</small><h1>FRONTIERS</h1><p>One hand. Three rows.<br>Your strategy.</p><span class="url">Play free · frontiersgame.top</span></main><div class="cards"><img src="''' + asset("burgundy/champion.webp") + '"><img src="' + asset("skone/ranger.webp") + '"></div></body></html>')
-                    preview.screenshot(path=str(STATIC / "images/common/social-preview.jpg"), type="jpeg", quality=90)
-                    preview.close()
+                    for language in ("ru", "en"):
+                        prepare_social_preview(browser, language)
 
                 # Create a real two-player match, then capture its board without private user data.
                 contexts = [browser.new_context(locale="en-US", viewport={"width": 1366, "height": 768}) for _ in range(2)]

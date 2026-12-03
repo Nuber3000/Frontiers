@@ -235,7 +235,9 @@ def metadata(language, page, origin, google="", yandex=""):
     if language == "en":
         title, description = PUBLIC_EN[title], PUBLIC_EN[description]
     url = origin + page_path(language, page)
-    image = origin + "/static/images/common/social-preview.jpg"
+    image_name = "social-preview-ru.jpg" if language == "ru" else "social-preview.jpg"
+    image = origin + "/static/images/common/" + image_name
+    image_alt = "Frontiers — карточные дуэли" if language == "ru" else "Frontiers — Card duels"
     tags = [f'<title>{escape(title)}</title>',
             f'<meta name="description" content="{escape(description, quote=True)}">',
             f'<link rel="canonical" href="{url}">']
@@ -244,8 +246,8 @@ def metadata(language, page, origin, google="", yandex=""):
     tags.append(f'<link rel="alternate" hreflang="x-default" href="{origin + "/" if not page else origin + page_path("en", page)}">')
     values = {"og:type": "website", "og:site_name": "Frontiers", "og:title": title,
               "og:description": description, "og:url": url, "og:locale": "ru_RU" if language == "ru" else "en_US",
-              "og:image": image, "og:image:width": "1200", "og:image:height": "630", "og:image:alt": "Frontiers — Card duels",
-              "twitter:card": "summary_large_image", "twitter:title": title, "twitter:description": description, "twitter:image": image}
+              "og:image": image, "og:image:width": "1200", "og:image:height": "630", "og:image:alt": image_alt,
+              "twitter:card": "summary_large_image", "twitter:title": title, "twitter:description": description, "twitter:image": image, "twitter:image:alt": image_alt}
     for name, value in values.items():
         attr = "property" if name.startswith("og:") else "name"
         tags.append(f'<meta {attr}="{name}" content="{escape(value, quote=True)}">')
