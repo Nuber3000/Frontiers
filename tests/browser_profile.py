@@ -77,6 +77,16 @@ def run(channel, output):
                 first.locator('#faction-select').select_option('skone')
                 save('Север')
                 first.locator('#saved-decks').click()
+                assert first.locator('.saved-deck-item h3').all_text_contents() == ['Север']
+                first.locator('#close-info').click()
+                first.locator('#faction-select').select_option('shiron')
+                first.locator('#saved-decks').click()
+                assert first.locator('.saved-deck-item').count() == 0
+                assert first.get_by_text('Для выбранной фракции сохранённых колод пока нет.', exact=True).is_visible()
+                first.locator('#close-info').click()
+                first.locator('#faction-select').select_option('burgundy')
+                first.locator('#saved-decks').click()
+                assert set(first.locator('.saved-deck-item h3').all_text_contents()) == {'Стража <img src=x>', 'Другая тактика'}
                 first.locator('.saved-deck-item').filter(has=first.get_by_role('heading', name='Другая тактика', exact=True)).locator('[data-action="load"]').click()
                 assert first.locator('#faction-select').input_value() == 'burgundy'
                 assert first.locator('#deck-count').inner_text() == modified
@@ -85,7 +95,16 @@ def run(channel, output):
                 first.locator('#saved-decks').click()
                 row = first.locator('.saved-deck-item').filter(has=first.get_by_role('heading', name='Другая тактика', exact=True))
                 row.locator('[data-action="update"]').click()
+                assert first.locator('.saved-deck-item').count() == 2
+                first.locator('#close-info').click()
+                first.locator('#faction-select').select_option('skone')
+                first.locator('#saved-decks').click()
+                assert first.locator('.saved-deck-item h3').all_text_contents() == ['Север']
                 first.locator('.saved-deck-item').filter(has=first.get_by_role('heading', name='Север', exact=True)).locator('[data-action="delete"]').click()
+                assert first.locator('.saved-deck-item').count() == 0
+                first.locator('#close-info').click()
+                first.locator('#faction-select').select_option('burgundy')
+                first.locator('#saved-decks').click()
                 assert first.locator('.saved-deck-item').count() == 2
                 assert first.locator('.saved-decks img').count() == 0
                 first.screenshot(path=str(output / 'saved-decks.png'))
@@ -154,8 +173,9 @@ def run(channel, output):
                 assert first.locator('.history-item').count() == 2
                 first.locator('#close-info').click()
                 first.locator('#create-room').click()
-                first.locator("#tutorial-offer-later").click()
+                # Completed matches suppress the training offer.
                 first.wait_for_selector('#connection.online')
+                assert not first.locator('#tutorial-offer-later').is_visible()
                 assert first.locator('#deck-count').inner_text() == updated
                 assert first.locator('#leader-select').input_value() == 'fog'
 

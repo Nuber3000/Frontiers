@@ -246,8 +246,8 @@
       } catch (error) { toast(error.message); }
     });
     content.append(form);
-    const items = profile.decks();
-    if (!items.length) content.append(node("p", "muted", t("Сохранённых колод пока нет.")));
+    const items = profile.decks().filter(saved => saved.faction === factionKey());
+    if (!items.length) content.append(node("p", "muted", t("Для выбранной фракции сохранённых колод пока нет.")));
     for (const saved of items) {
       const item = node("article", "saved-deck-item"); item.dataset.savedId = saved.id;
       item.append(node("h3", "", saved.name), node("p", "muted small", t("{0} · {1} карт · {2}", catalog.factions[saved.faction].name, saved.cards.length, catalog.leaders[saved.leader].name)));

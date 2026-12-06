@@ -2,6 +2,7 @@
 
 window.FrontiersI18n = (() => {
   const gameEnglish = Object.freeze({
+  "Для выбранной фракции сохранённых колод пока нет.": "No saved decks for the selected faction yet.",
   "Одухотворение": "Ensoulment",
   "На поле собирает души карт соперника, уничтоженных Казнью, включая автоматически казнённых шпионов. За каждые 3 души возвращает выбранный отряд из вашего сброса, кроме героев и шпионов. В ход соперника выбор откладывается до начала вашего хода. Если воскрешать некого, заполненный счётчик обнуляется.": "While on the board, collects souls of opposing cards destroyed by Execution, including automatically executed spies. For every 3 souls, revives a chosen unit from your discard pile, excluding heroes and spies. During the opposing turn, the choice waits until your turn begins. If there are no eligible units to revive, the full counter resets.",
   "Орочья стойкость": "Orcish Resilience",
