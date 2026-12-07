@@ -38,3 +38,5 @@ SDK загружается только при подозрительной оп
 Проверки: `python -m unittest discover -s tests -p "test_*.py"`; `python tests/browser_security.py --channel msedge`. Секреты и реальные токены в тестах не используются.
 
 Источники: [Turnstile Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), [Caddy request_body](https://caddyserver.com/docs/caddyfile/directives/request_body), [Caddy timeouts](https://caddyserver.com/docs/caddyfile/options#timeouts).
+
+Проверка прокси с уже установленным upstream-заголовком HSTS: `python tests/check_caddy_proxy.py --caddy /path/to/caddy`. Проверяются единственное поле HSTS и отказ 413 на теле больше лимита. Для единственного HSTS Caddy использует отложенную установку `header >Strict-Transport-Security`, после заголовков приложения.
