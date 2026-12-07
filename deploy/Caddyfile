@@ -15,8 +15,9 @@ frontiersgame.top {
 	request_body {
 		max_size 65536
 	}
+	# Defer setting until upstream headers are written, keeping exactly one HSTS field.
 	# This site block uses automatic HTTPS. No includeSubDomains or preload.
-	header Strict-Transport-Security "max-age=31536000"
+	header >Strict-Transport-Security "max-age=31536000"
 	reverse_proxy app:8000 {
 		# Always overwrite client-supplied values, also on WebSocket upgrades.
 		header_up X-Frontiers-Client-IP {remote_host}
