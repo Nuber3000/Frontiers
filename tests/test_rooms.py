@@ -14,6 +14,7 @@ class RoomCleanupTests(unittest.IsolatedAsyncioTestCase):
         self.store = RoomStore(max_rooms=1, disconnected_ttl=120)
         self.room = self.store.create("owner", "Alice")
         self.room.touched = 1000
+        self.room.waiting_ttl = 100000
 
     async def test_unvisited_invitation_expires_and_frees_capacity(self):
         self.clock.return_value = 1120

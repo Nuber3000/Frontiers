@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -15,8 +16,8 @@ class MatchmakingTests(unittest.TestCase):
             second = TestClient(app)
             outsider = TestClient(app)
             path = "/api/matchmaking"
-            self.assertEqual(first.post(path, json={"name": "First"}).json(), {"status": "waiting"})
-            self.assertEqual(first.post(path, json={"name": "First again"}).json(), {"status": "waiting"})
+            self.assertEqual(first.post(path, json={"name": "First"}).json(), {"status": "waiting", "platform": "web", "scope": "platform"})
+            self.assertEqual(first.post(path, json={"name": "First again"}).json(), {"status": "waiting", "platform": "web", "scope": "platform"})
             self.assertEqual(len(rooms.rooms), 0)
             self.assertEqual(outsider.get(path).status_code, 403)
 
@@ -36,7 +37,7 @@ class MatchmakingTests(unittest.TestCase):
             with first.websocket_connect(f"/ws/rooms/{room['code']}") as socket:
                 self.assertEqual(socket.receive_json()["state"]["code"], room["code"])
                 self.assertEqual(first.get(path).json(), {"status": "idle"})
-                self.assertEqual(first.post(path, json={"name": "First"}).json(), {"status": "waiting"})
+                self.assertEqual(first.post(path, json={"name": "First"}).json(), {"status": "waiting", "platform": "web", "scope": "platform"})
 
     def test_cancel_and_expiry_remove_waiters(self):
         rooms = RoomStore()
@@ -45,7 +46,7 @@ class MatchmakingTests(unittest.TestCase):
         self.assertEqual(queue.cancel("cancelled"), {"status": "idle"})
         queue.start("expired", "Expired")
         queue.searches["expired"].expires_at = 0
-        self.assertEqual(queue.start("waiting", "Waiting"), {"status": "waiting"})
+        self.assertEqual(queue.start("waiting", "Waiting"), {"status": "waiting", "platform": "web", "scope": "platform"})
         self.assertEqual(queue.status("expired"), {"status": "idle"})
         self.assertFalse(rooms.rooms)
 
@@ -54,9 +55,9 @@ class MatchmakingTests(unittest.TestCase):
         existing = rooms.create("existing", "Existing")
         queue = Matchmaking(rooms)
         for session in ("first", "second", "third"):
-            self.assertEqual(queue.start(session, session), {"status": "waiting"})
+            self.assertEqual(queue.start(session, session), {"status": "waiting", "platform": "web", "scope": "platform"})
         del rooms.rooms[existing.code]
-        self.assertEqual(queue.status("third"), {"status": "waiting"})
+        self.assertEqual(queue.status("third"), {"status": "waiting", "platform": "web", "scope": "platform"})
         self.assertEqual(queue.status("first")["room"]["code"], queue.status("second")["room"]["code"])
         self.assertEqual(len(rooms.rooms), 1)
 
@@ -66,7 +67,7 @@ class MatchmakingTests(unittest.TestCase):
         for session in ("first", "second"):
             for _ in range(8):
                 rooms.create(session, session)
-            self.assertEqual(queue.start(session, session), {"status": "waiting"})
+            self.assertEqual(queue.start(session, session), {"status": "waiting", "platform": "web", "scope": "platform"})
         third = queue.start("third", "third")
         self.assertEqual([seat["name"] for seat in third["room"]["seats"]], ["third", "first"])
-        self.assertEqual(queue.status("second"), {"status": "waiting"})
+        self.assertEqual(queue.status("second"), {"status": "waiting", "platform": "web", "scope": "platform"})

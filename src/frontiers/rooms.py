@@ -35,13 +35,26 @@ class Room:
     seats: list[Seat]
     game: Game | None = None
     revision: int = 0
+    source: str = ""
+    waiting_since: float = field(default_factory=lambda: time.monotonic())
+    waiting_ttl: float = 0
     touched: float = field(default_factory=time.monotonic)
     disconnected_at: float | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     connections: dict = field(default_factory=lambda: {0: set(), 1: set()})
     action_times: dict = field(default_factory=lambda: {0: deque(), 1: deque()})
 
+    @property
+    def waiting_expired(self):
+        return (self.waiting_ttl > 0 and (self.game is None or self.game.phase == "finished")
+                and time.monotonic() - self.waiting_since >= self.waiting_ttl)
+
+    def ensure_alive(self):
+        if self.waiting_expired:
+            raise RoomError("Время ожидания комнаты истекло. Создайте новую комнату.", 404)
+
     def member(self, session: str) -> int:
+        self.ensure_alive()
         for index, seat in enumerate(self.seats):
             if hmac.compare_digest(seat.session, session):
                 return index
@@ -68,6 +81,7 @@ class Room:
             self.disconnected_at = time.monotonic()
 
     def join(self, session: str, name: str) -> int:
+        self.ensure_alive()
         for index, seat in enumerate(self.seats):
             if hmac.compare_digest(seat.session, session):
                 return index
@@ -78,6 +92,7 @@ class Room:
         return 1
 
     def set_ready(self, side: int, leader: str, deck: list[str], ready: bool) -> None:
+        self.ensure_alive()
         if self.game and self.game.phase != "finished":
             raise RoomError("Во время матча нельзя менять колоду.", 409)
         validate_deck(deck, leader)
@@ -92,6 +107,7 @@ class Room:
         self.changed()
 
     def apply(self, side: int, action: dict, version: int) -> None:
+        self.ensure_alive()
         if not self.game:
             raise RoomError("Сначала оба игрока должны подтвердить готовность.", 409)
         now = time.monotonic()
@@ -102,11 +118,15 @@ class Room:
             raise RoomError("Слишком много команд. Подождите несколько секунд.", 429)
         times.append(now)
         self.game = self.game.act(side, action, version)
+        if self.game.phase == "finished":
+            self.waiting_since = now
         self.changed()
 
     def view(self, side: int) -> dict:
         return {
             "code": self.code, "me": side, "revision": self.revision,
+            "waiting_seconds": max(0, int(self.waiting_ttl - (time.monotonic() - self.waiting_since)))
+                               if self.waiting_ttl and (self.game is None or self.game.phase == "finished") else None,
             "seats": [{"name": seat.name, "leader": seat.leader, "faction": LEADERS[seat.leader]["faction"], "ready": seat.ready,
                        "online": bool(self.connections[index])}
                       for index, seat in enumerate(self.seats)],
@@ -130,7 +150,7 @@ class Room:
 
 
 class RoomStore:
-    def __init__(self, max_rooms: int = 128, waiting_ttl: float = 3600,
+    def __init__(self, max_rooms: int = 128, waiting_ttl: float = 900,
                  match_ttl: float = 86400, disconnected_ttl: float = 120):
         self.rooms: dict[str, Room] = {}
         if max_rooms < 1 or waiting_ttl <= 0 or match_ttl <= 0 or disconnected_ttl <= 0:
@@ -139,6 +159,7 @@ class RoomStore:
         self.waiting_ttl = waiting_ttl
         self.match_ttl = match_ttl
         self.disconnected_ttl = disconnected_ttl
+        self.expired_waiting = 0
 
     @property
     def online_count(self) -> int:
@@ -147,7 +168,7 @@ class RoomStore:
     def can_host(self, session: str) -> bool:
         return sum(room.seats[0].session == session for room in self.rooms.values()) < 8
 
-    def create(self, session: str, name: str) -> Room:
+    def create(self, session: str, name: str, *, source: str = "") -> Room:
         if len(self.rooms) >= self.max_rooms:
             raise RoomError("Сервер заполнен. Попробуйте создать комнату позже.", 503)
         if not self.can_host(session):
@@ -157,7 +178,7 @@ class RoomStore:
             code = "".join(secrets.choice(alphabet) for _ in range(8))
             if code not in self.rooms:
                 break
-        room = Room(code, [Seat(session, name)])
+        room = Room(code, [Seat(session, name)], source=source, waiting_ttl=self.waiting_ttl)
         self.rooms[code] = room
         return room
 
@@ -165,16 +186,24 @@ class RoomStore:
         room = self.rooms.get(code.strip().upper())
         if room is None:
             raise RoomError("Комната не найдена или уже удалена. Создайте новое приглашение.", 404)
+        room.ensure_alive()
         return room
 
     async def cleanup(self) -> int:
         now = time.monotonic()
         removed = 0
+        closing = []
         for code, room in tuple(self.rooms.items()):
             # A slow broadcast in one room must not delay cleanup or creation elsewhere.
             if room.lock.locked():
                 continue
             async with room.lock:
+                if room.waiting_expired:
+                    self.rooms.pop(code, None)
+                    self.expired_waiting += 1
+                    removed += 1
+                    closing.extend(socket for sockets in room.connections.values() for socket in sockets)
+                    continue
                 if room.online:
                     continue
                 ttl = min(self.disconnected_ttl,
@@ -185,6 +214,13 @@ class RoomStore:
                     continue
                 self.rooms.pop(code, None)
                 removed += 1
+        if closing:
+            async def close_expired(socket):
+                try:
+                    await asyncio.wait_for(socket.close(code=1008, reason="Waiting room expired"), 2)
+                except Exception:
+                    pass
+            await asyncio.gather(*(close_expired(socket) for socket in closing))
         if removed:
             logger.info("Удалено неактивных комнат: %s; осталось: %s", removed, len(self.rooms))
         return removed

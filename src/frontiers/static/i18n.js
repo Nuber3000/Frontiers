@@ -2,6 +2,26 @@
 
 window.FrontiersI18n = (() => {
   const gameEnglish = Object.freeze({
+  "Проверка безопасности": "Security check",
+  "Подтвердите, что вы не робот.": "Please confirm you are not a robot.",
+  "Сначала завершите проверку.": "Complete the current check first.",
+  "Проверка отменена.": "Verification cancelled.",
+  "Проверка устарела. Повторите действие.": "Verification expired. Try the action again.",
+  "Проверка не пройдена. Повторите действие.": "Verification failed. Try the action again.",
+  "Сервис проверки недоступен. Повторите попытку позже.": "Verification is unavailable. Try again later.",
+  "Слишком много запросов. Повторите попытку позже.": "Too many requests. Try again later.",
+  "Слишком много запросов. Повторите через {0} сек.": "Too many requests. Try again in {0} seconds.",
+  "Через минуту время ожидания комнаты истечёт. Начните матч или создайте новую комнату. Колода сохранена.": "This room expires in one minute. Start the match or create a new room. Your deck is saved.",
+  "Время ожидания комнаты истекло. Создайте новую комнату.": "The waiting room has expired. Create a new room.",
+  "Запрос слишком большой.": "Request is too large.",
+  "Время чтения запроса истекло.": "Request upload timed out.",
+  "Ищем соперника в Telegram…": "Looking for an opponent in Telegram…",
+  "Ищем соперника на сайте…": "Looking for an opponent on the website…",
+  "Ищем соперника на обеих платформах…": "Looking for an opponent on both platforms…",
+  "Откройте игру через бота Telegram.": "Open the game through the Telegram bot.",
+  "Не удалось подтвердить вход из Telegram.": "Could not verify your Telegram login.",
+  "Не удалось подтвердить вход из Telegram. Откройте игру заново через бота.": "Could not verify your Telegram login. Reopen the game through the bot.",
+  "Вход через Telegram пока не настроен.": "Telegram login is not configured yet.",
   "Для выбранной фракции сохранённых колод пока нет.": "No saved decks for the selected faction yet.",
   "Одухотворение": "Ensoulment",
   "На поле собирает души карт соперника, уничтоженных Казнью, включая автоматически казнённых шпионов. За каждые 3 души возвращает выбранный отряд из вашего сброса, кроме героев и шпионов. В ход соперника выбор откладывается до начала вашего хода. Если воскрешать некого, заполненный счётчик обнуляется.": "While on the board, collects souls of opposing cards destroyed by Execution, including automatically executed spies. For every 3 souls, revives a chosen unit from your discard pile, excluding heroes and spies. During the opposing turn, the choice waits until your turn begins. If there are no eligible units to revive, the full counter resets.",
@@ -829,7 +849,7 @@ window.FrontiersI18n = (() => {
       link.href = homePath() + link.dataset.localPath;
     }
     // Keep a room invite and hash intact when choosing a language, without leaving a match.
-    history.replaceState(null, "", homePath() + location.search + location.hash);
+    history.replaceState(null, "", (window.FrontiersTelegram ? "/telegram" : homePath()) + location.search + location.hash);
     const canonical = document.querySelector('link[rel="canonical"]');
     if (canonical) {
       const url = new URL(canonical.href); url.pathname = homePath();

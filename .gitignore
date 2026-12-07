@@ -16,6 +16,9 @@ artifacts/
 venv/
 env/
 
+# Telegram CLI credentials and local state
+.tgcloud/
+
 # Local configuration and secrets
 .env
 .env.*

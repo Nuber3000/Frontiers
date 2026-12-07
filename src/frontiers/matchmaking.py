@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import time
+import math
 
 from frontiers.rooms import Room, RoomError, RoomStore
 
@@ -11,6 +12,9 @@ class Search:
     name: str
     expires_at: float
     room: Room | None = None
+    platform: str = "web"
+    started_at: float = 0
+    source: str = ""
 
 
 class Matchmaking:
@@ -18,7 +22,10 @@ class Matchmaking:
     MATCHED_TTL = 60
     MAX_SEARCHES = 256
 
-    def __init__(self, rooms: RoomStore):
+    def __init__(self, rooms: RoomStore, platform_wait: float = 10):
+        if not math.isfinite(platform_wait) or platform_wait < 0:
+            raise ValueError("Platform wait must be finite and nonnegative")
+        self.platform_wait = platform_wait
         self.rooms = rooms
         self.searches: dict[str, Search] = {}
 
@@ -26,16 +33,19 @@ class Matchmaking:
         now = time.monotonic()
         for session, search in tuple(self.searches.items()):
             if search.expires_at <= now or (
-                search.room is not None and self.rooms.rooms.get(search.room.code) is not search.room
+                search.room is not None and (self.rooms.rooms.get(search.room.code) is not search.room or search.room.waiting_expired)
             ):
                 del self.searches[session]
 
-    def start(self, session: str, name: str) -> dict:
+    def start(self, session: str, name: str, *, platform: str = "web", source: str = "") -> dict:
+        if platform not in {"web", "telegram"}:
+            raise ValueError("Unknown platform")
         self.cleanup()
         if session not in self.searches:
             if len(self.searches) >= self.MAX_SEARCHES:
                 raise RoomError("Очередь поиска заполнена. Попробуйте позже.", 503)
-            self.searches[session] = Search(name, time.monotonic() + self.WAITING_TTL)
+            now = time.monotonic()
+            self.searches[session] = Search(name, now + self.WAITING_TTL, platform=platform, started_at=now, source=source)
         return self.status(session)
 
     def status(self, session: str) -> dict:
@@ -63,20 +73,39 @@ class Matchmaking:
         if search is None:
             return {"status": "idle"}
         if search.room is None:
-            return {"status": "waiting"}
-        return {"status": "matched", "room": search.room.view(search.room.member(session))}
+            return {"status": "waiting", "platform": search.platform,
+                    "scope": "all" if time.monotonic() - search.started_at >= self.platform_wait else "platform"}
+        return {"status": "matched", "backend": "primary", "room": search.room.view(search.room.member(session))}
 
     def _pair(self) -> None:
+        # Called synchronously without awaits in the one owning event loop:
+        # choosing a pair and assigning its room is one indivisible operation.
         waiting = [(session, search) for session, search in self.searches.items() if search.room is None]
+        now = time.monotonic()
         while len(waiting) >= 2 and len(self.rooms.rooms) < self.rooms.max_rooms:
-            # A player at the room ownership limit can still take the guest seat.
-            host_index = next((index for index, (session, _) in enumerate(waiting)
-                               if self.rooms.can_host(session)), None)
-            if host_index is None:
+            candidates = []
+            can_host = {session: self.rooms.can_host(session) for session, _ in waiting}
+            for i, (first_session, first) in enumerate(waiting):
+                for j in range(i + 1, len(waiting)):
+                    second_session, second = waiting[j]
+                    same = first.platform == second.platform
+                    # Both players must have allowed cross-platform search.
+                    if not same and min(now - first.started_at, now - second.started_at) < self.platform_wait:
+                        continue
+                    if can_host[first_session]:
+                        host, guest = i, j
+                    elif can_host[second_session]:
+                        host, guest = j, i
+                    else:
+                        continue
+                    candidates.append((not same, i, j, host, guest))
+            if not candidates:
                 return
-            host, first = waiting.pop(host_index)
-            guest, second = waiting.pop(0)
-            room = self.rooms.create(host, first.name)
+            _, i, j, host_index, guest_index = min(candidates)
+            host, first = waiting[host_index]
+            guest, second = waiting[guest_index]
+            room = self.rooms.create(host, first.name, source=first.source)
             room.join(guest, second.name)
             first.room = second.room = room
-            first.expires_at = second.expires_at = time.monotonic() + self.MATCHED_TTL
+            first.expires_at = second.expires_at = now + self.MATCHED_TTL
+            waiting = [item for index, item in enumerate(waiting) if index not in (i, j)]

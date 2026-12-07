@@ -1,0 +1,27 @@
+# For Caddy and app services in the same Docker Compose network.
+# Merge with the existing Caddyfile; preserve other sites and global options.
+{
+	servers {
+		max_header_size 16KB
+		timeouts {
+			read_header 5s
+			read_body 10s
+			idle 2m
+		}
+	}
+}
+
+frontiersgame.top {
+	request_body {
+		max_size 65536
+	}
+	# This site block uses automatic HTTPS. No includeSubDomains or preload.
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:8000 {
+		# Always overwrite client-supplied values, also on WebSocket upgrades.
+		header_up X-Frontiers-Client-IP {remote_host}
+		header_up X-Frontiers-Proto {scheme}
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
+}
