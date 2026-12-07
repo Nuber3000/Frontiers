@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import secrets
 import time
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -23,6 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from frontiers.catalog import STARTER_DECK, catalog_view
 from frontiers.engine import RuleError, StaleState
 from frontiers.matchmaking import Matchmaking
+from frontiers.security import SessionSigner, DEV_KEY, AbuseGuard, SecurityError, SourceResolver, InputPolicy
+from frontiers.telegram import TelegramAuth, PLATFORM_COOKIE, SESSION_TTL
 from frontiers.rooms import RoomError, RoomStore
 from frontiers.public_pages import PAGES, page_path, render_page, verification_values
 
@@ -47,6 +49,17 @@ class NameBody(BaseModel):
         return value
 
 
+class TelegramBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    init_data: str = Field(min_length=1, max_length=16384)
+
+
+class ChallengeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    challenge: str = Field(min_length=1, max_length=64)
+    token: str = Field(min_length=1, max_length=2048)
+
+
 class ReadyBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     leader: str = Field(default="sun", max_length=32)
@@ -61,7 +74,7 @@ class ActionBody(BaseModel):
     card_id: str | None = Field(default=None, max_length=64)
     row: Literal["melee", "ranged", "siege"] | None = None
     target_id: str | None = Field(default=None, max_length=64)
-    card_ids: list[str] = Field(default_factory=list, max_length=4)
+    card_ids: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=4)
     starter: int | None = Field(default=None, ge=0, le=1, strict=True)
 
 
@@ -76,13 +89,16 @@ def same_origin(origin: str | None, host: str | None) -> bool:
     return parsed.scheme in {"http", "https"} and parsed.netloc == host
 
 
-def create_app(store: RoomStore | None = None, secure_cookies: bool | None = None) -> FastAPI:
+def create_app(store: RoomStore | None = None, secure_cookies: bool | None = None,
+               abuse: AbuseGuard | None = None) -> FastAPI:
     # Slim containers may lack /etc/mime.types; keep audio serving consistent.
     mimetypes.add_type("audio/ogg", ".ogg")
     room_store = store if store is not None else RoomStore(
         max_rooms=int(os.getenv("FRONTIERS_MAX_ROOMS", "128")),
+        waiting_ttl=float(os.getenv("FRONTIERS_WAITING_ROOM_TTL", "900")),
         disconnected_ttl=float(os.getenv("FRONTIERS_DISCONNECTED_ROOM_TTL", "120")))
-    matchmaking = Matchmaking(room_store)
+    matchmaking = Matchmaking(room_store, platform_wait=float(os.getenv("FRONTIERS_PLATFORM_WAIT_SECONDS", "10")))
+    telegram = TelegramAuth(os.getenv("FRONTIERS_TELEGRAM_BOT_TOKEN", "").strip())
     cookie_secure = (os.getenv("FRONTIERS_SECURE_COOKIES", "0").lower() in {"1", "true", "yes"}
                      if secure_cookies is None else secure_cookies)
     metrics_token = os.getenv("FRONTIERS_METRICS_TOKEN", "").strip()
@@ -90,6 +106,16 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     parsed_origin = urlparse(public_origin)
     if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc or parsed_origin.path or parsed_origin.query or parsed_origin.fragment:
         raise ValueError("FRONTIERS_PUBLIC_ORIGIN must be an HTTP(S) origin without a path")
+    signing_key = os.getenv("FRONTIERS_SESSION_SECRET", "")
+    if not signing_key and os.getenv("FRONTIERS_REQUIRE_SESSION_SECRET", "0") == "1":
+        raise ValueError("Set FRONTIERS_SESSION_SECRET to a private random value of at least 32 characters")
+    sessions = SessionSigner(signing_key.encode() if signing_key else DEV_KEY)
+    cookie_name = "__Host-frontiers_session" if cookie_secure else COOKIE
+    platform_cookie = "__Host-frontiers_telegram" if cookie_secure else PLATFORM_COOKIE
+    resolver = SourceResolver(os.getenv("FRONTIERS_TRUSTED_PROXIES", "127.0.0.1/32,::1/128"))
+    guard = abuse if abuse is not None else AbuseGuard(
+        site_key=os.getenv("FRONTIERS_TURNSTILE_SITE_KEY", ""),
+        secret=os.getenv("FRONTIERS_TURNSTILE_SECRET_KEY", ""), hostname=parsed_origin.hostname)
     google_verification, yandex_verification = verification_values(
         public_origin, os.getenv("FRONTIERS_GOOGLE_SITE_VERIFICATION", ""),
         os.getenv("FRONTIERS_YANDEX_VERIFICATION", ""))
@@ -101,6 +127,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                 await asyncio.sleep(10)
                 await room_store.cleanup()
                 matchmaking.cleanup()
+                guard.cleanup()
         task = asyncio.create_task(clean_rooms())
         try:
             yield
@@ -112,6 +139,9 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     app = FastAPI(title="Frontiers", version="0.1.0", lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.state.rooms = room_store
+    app.state.sessions = sessions
+    app.state.cookie_name = cookie_name
+    app.state.abuse = guard
 
     @app.middleware("http")
     async def request_policy(request: Request, call_next):
@@ -122,13 +152,23 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         scripts = "'self' 'wasm-unsafe-eval'" if request.url.path == "/static/local-bot-worker.js" else "'self'"
+        mini_app = telegram.enabled and request.url.path == "/telegram"
+        if mini_app:
+            scripts += " https://telegram.org"
+        if guard.site_key:
+            scripts += " https://challenges.cloudflare.com"
+        ancestors = "https://web.telegram.org https://webk.telegram.org https://webz.telegram.org" if mini_app else "'none'"
         response.headers["Content-Security-Policy"] = (
             f"default-src 'self'; script-src {scripts}; style-src 'self'; "
-            "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
-            "frame-ancestors 'none'; form-action 'self'")
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats")) else "no-cache"
+            "img-src 'self' data:; base-uri 'none'; "
+            f"frame-ancestors {ancestors}; form-action 'self'; "
+            + ("frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com;" if guard.site_key else "connect-src 'self';"))
+        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats", "/api/telegram", "/api/security", "/api/session")) else "no-cache"
         if request.url.path.startswith(("/api/", "/ws/")) or request.url.path in {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/healthz", "/metrics"} or "room" in request.query_params:
             response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        if request.url.path == "/telegram":
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+            response.headers["Cache-Control"] = "no-store"
         if "room" in request.query_params:
             response.headers["Cache-Control"] = "no-store"
         if response.status_code in {200, 206, 304} and request.url.path.startswith("/static/pyodide-0.29.3/"):
@@ -137,7 +177,13 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
 
     @app.exception_handler(RoomError)
     async def room_error(request, error):
-        return JSONResponse({"detail": str(error)}, status_code=error.status)
+        headers = {"Retry-After": str(error.retry_after)} if isinstance(error, SecurityError) else {}
+        detail = error.challenge if isinstance(error, SecurityError) and error.challenge else str(error)
+        response = JSONResponse({"detail": detail}, status_code=error.status, headers=headers)
+        token = getattr(request.state, "session_token", None)
+        if token:
+            set_session_cookie(request, response, token)
+        return response
 
     @app.exception_handler(StaleState)
     async def stale_error(request, error):
@@ -147,20 +193,62 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     async def rule_error(request, error):
         return JSONResponse({"detail": str(error)}, status_code=400)
 
+    def set_session_cookie(request, response, token):
+        nonce = sessions.verify(token)
+        identity = digest(nonce)
+        response.set_cookie(cookie_name, token, httponly=True, secure=cookie_secure,
+                            samesite="none" if cookie_secure and (
+                                request.url.path == "/api/telegram/session" or
+                                telegram.platform(identity, request.cookies.get(platform_cookie, "")) == "telegram"
+                            ) else "strict", max_age=SESSION_TTL, path="/")
+        if cookie_secure and COOKIE in request.cookies:
+            response.delete_cookie(COOKIE, path="/")
+
     def session(request, response: Response | None = None) -> str:
-        token = request.cookies.get(COOKIE, "")
-        if not 32 <= len(token) <= 128:
+        token = request.cookies.get(cookie_name, "")
+        nonce = sessions.verify(token)
+        if nonce is None:
             if response is None:
                 raise RoomError("Сессия не найдена. Откройте приглашение и войдите в комнату.", 403)
-            token = secrets.token_urlsafe(32)
+            token = sessions.issue()
+            nonce = sessions.verify(token)
         if response is not None:
-            response.set_cookie(COOKIE, token, httponly=True, secure=cookie_secure,
-                                samesite="strict", max_age=604800, path="/")
-        return digest(token)
+            token = sessions.issue(nonce)
+            request.state.session_token = token
+            set_session_cookie(request, response, token)
+        return digest(nonce)
+
+    def admit(request, identity, operation):
+        source = request.state.source
+        crowded = sum(room.source == source and (room.game is None or room.game.phase == "finished")
+                      for room in room_store.rooms.values()) >= 5
+        if operation == "search":
+            crowded = crowded or sum(search.source == source and search.room is None
+                                     for search in matchmaking.searches.values()) >= 5
+        guard.check(source, operation, identity, crowded=crowded)
 
     def membership(request, code):
         room = room_store.get(code)
         return room, room.member(session(request))
+
+    @app.get("/api/session", include_in_schema=False)
+    async def bootstrap_session(request: Request, response: Response):
+        session(request, response)
+        return {"status": "ok"}
+
+    @app.post("/api/security/verify", include_in_schema=False)
+    async def verify_challenge(body: ChallengeBody, request: Request):
+        await guard.verify(request.state.source, session(request), body.challenge, body.token)
+        return {"status": "ok"}
+
+    @app.post("/api/telegram/session")
+    async def telegram_session(body: TelegramBody, request: Request, response: Response):
+        user = telegram.validate(body.init_data)
+        identity = session(request, response)
+        response.set_cookie(platform_cookie, telegram.issue(identity, user["id"]),
+                            httponly=True, secure=cookie_secure,
+                            samesite="none" if cookie_secure else "strict", max_age=SESSION_TTL, path="/")
+        return {"platform": "telegram", "name": user["name"], "backend": "primary"}
 
     @app.get("/healthz")
     async def health():
@@ -178,7 +266,10 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         return Response(
             "# HELP frontiers_active_rooms Online rooms with at least one connected player.\n"
             "# TYPE frontiers_active_rooms gauge\n"
-            f"frontiers_active_rooms {active_rooms}\n",
+            f"frontiers_active_rooms {active_rooms}\n"
+            f"frontiers_waiting_rooms {sum(room.game is None for room in room_store.rooms.values())}\n"
+            f"frontiers_waiting_rooms_expired_total {room_store.expired_waiting}\n"
+            + "".join(f'frontiers_security_events_total{{event="{key}"}} {value}\n' for key,value in sorted(guard.counts.items())),
             media_type="text/plain; version=0.0.4",
         )
 
@@ -197,12 +288,21 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     @app.post("/api/rooms", status_code=201)
     async def create_room(body: NameBody, request: Request, response: Response):
         await room_store.cleanup()
-        room = room_store.create(session(request, response), body.name)
+        identity = session(request, response)
+        admit(request, identity, "create")
+        room = room_store.create(identity, body.name, source=request.state.source)
         return room.view(0)
 
     @app.post("/api/matchmaking")
     async def start_search(body: NameBody, request: Request, response: Response):
-        return matchmaking.start(session(request, response), body.name)
+        matchmaking.cleanup()
+        await room_store.cleanup()
+        identity = session(request, response)
+        platform = (telegram.platform(identity, request.cookies.get(platform_cookie, ""))
+                    if request.headers.get("x-frontiers-client") == "telegram" else "web")
+        if identity not in matchmaking.searches:
+            admit(request, identity, "search")
+        return matchmaking.start(identity, body.name, platform=platform, source=request.state.source)
 
     @app.get("/api/matchmaking")
     async def search_status(request: Request):
@@ -327,6 +427,17 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         return HTMLResponse(render_page(language, page, public_origin, google_verification, yandex_verification),
                             headers={"Content-Language": language})
 
+    @app.api_route("/telegram", methods=["GET", "HEAD"], include_in_schema=False)
+    async def telegram_page():
+        if not telegram.enabled:
+            raise HTTPException(status_code=404)
+        html = render_page("en", "", public_origin, google_verification, yandex_verification)
+        html = html.replace('<script src="/static/i18n.js"',
+                            '<script src="https://telegram.org/js/telegram-web-app.js?65" defer></script>\n'
+                            '<script src="/static/telegram.js" defer></script>\n'
+                            '<script src="/static/i18n.js"')
+        return HTMLResponse(html)
+
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def index():
         # x-default: useful English HTML even without JS; the browser selects a localized URL.
@@ -343,6 +454,10 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                               methods=["GET", "HEAD"], include_in_schema=False)
 
     app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
+    app.add_middleware(InputPolicy, resolver=resolver, guard=guard, origin=public_origin,
+                       hsts=cookie_secure and parsed_origin.scheme == "https",
+                       max_bytes=int(os.getenv("FRONTIERS_MAX_REQUEST_BYTES", "65536")),
+                       read_seconds=float(os.getenv("FRONTIERS_REQUEST_READ_SECONDS", "10")))
     return app
 
 

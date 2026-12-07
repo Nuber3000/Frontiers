@@ -4,6 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const i18n = window.FrontiersI18n;
   const {t} = i18n;
+  const gameHomePath = () => window.FrontiersTelegram ? "/telegram" : i18n.homePath();
   const audio = window.FrontiersAudio;
   const ROWS = ["melee", "ranged", "siege"];
   const ROW_NAMES = {melee: "Ближний бой", ranged: "Дальний бой", siege: "Осада"};
@@ -280,17 +281,25 @@
   function syncFullscreen() {
     window.FrontiersNavigation.syncFullscreen();
   }
-  async function api(path, body, signal) {
+  async function api(path, body, signal, checked = false) {
     const response = await fetch(path, {
       method: body === undefined ? "GET" : "POST", credentials: "same-origin",
-      headers: body === undefined ? {} : {"Content-Type": "application/json"},
+      headers: {...(body === undefined ? {} : {"Content-Type": "application/json"}),
+        ...(window.FrontiersTelegram ? {"X-Frontiers-Client": "telegram"} : {})},
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({detail: t(response.status === 413
+      ? "Запрос слишком большой." : response.status === 408 ? "Время чтения запроса истекло." : "Проверьте введённые данные.")}));
     if (!response.ok) {
+      if (!checked && data.detail?.code === "challenge_required") {
+        await window.FrontiersSecurity.verify(data.detail);
+        return api(path, body, AbortSignal.timeout(10000), true);
+      }
       const error = new Error(typeof data.detail === "string" ? data.detail : t("Проверьте введённые данные."));
       error.status = response.status;
+      error.retryAfter = Number(response.headers.get("Retry-After")) || 0;
+      if (error.status === 429) error.message = t("Слишком много запросов. Повторите через {0} сек.", error.retryAfter || 5);
       throw error;
     }
     return data;
@@ -362,6 +371,17 @@
       }
     }
   }
+  let waitingWarningTimer = null, warnedWaitingRoom = null;
+  function scheduleWaitingWarning(next) {
+    clearTimeout(waitingWarningTimer);
+    if (typeof next.waiting_seconds !== "number" || warnedWaitingRoom === next.code) return;
+    const code = next.code;
+    waitingWarningTimer = setTimeout(() => {
+      if (state?.code !== code || (state.game && state.game.phase !== "finished")) return;
+      warnedWaitingRoom = code;
+      toast(t("Через минуту время ожидания комнаты истечёт. Начните матч или создайте новую комнату. Колода сохранена."));
+    }, Math.max(0, next.waiting_seconds - 60) * 1000);
+  }
   function receive(next, skipPresentation = false) {
     const showingGame = !window.FrontiersNavigation.articleActive;
     if (!showingGame) skipPresentation = true;
@@ -416,6 +436,7 @@
     if (pendingVersion !== null && next.game?.version > pendingVersion) pendingVersion = null;
     if (!freshRoom && showingGame) collectScorchedCards(previous, next);
     state = next;
+    scheduleWaitingWarning(next);
     if (showingGame) {
       audio.observe(freshRoom ? null : previous, next);
       weatherEffects.observe(freshRoom ? null : previous, next);
@@ -427,7 +448,7 @@
     if (state.game?.players[state.me].mulligan_done) swaps.clear();
     if (!localWorker && !state.tutorial_deck) {
       writeStorage("frontiers.room", state.code);
-      if (showingGame) history.replaceState(null, "", `${i18n.homePath()}?room=${encodeURIComponent(state.code)}`);
+      if (showingGame) history.replaceState(null, "", `${gameHomePath()}?room=${encodeURIComponent(state.code)}`);
     }
     if (showingGame) announceChanges(freshRoom ? null : previous, next);
     render();
@@ -518,6 +539,10 @@
       connected = false; pendingVersion = null; clearInterval(heartbeat);
       status("● Соединение потеряно", "offline"); render();
       if (event.code === 1008) {
+        if (event.reason === "Waiting room expired") {
+          toast(t("Время ожидания комнаты истекло. Создайте новую комнату."));
+          return;
+        }
         toast(t("Комната или сессия недоступна. Вернитесь на главную и войдите по приглашению."));
         return;
       }
@@ -1774,7 +1799,8 @@
       receive(result.room);
       connect(result.room.code);
     } else if (result.status === "waiting") {
-      task.message = "Ищем соперника…";
+      task.message = result.scope === "all" ? "Ищем соперника на обеих платформах…"
+        : result.platform === "telegram" ? "Ищем соперника в Telegram…" : "Ищем соперника на сайте…";
       renderMatchSearch();
       task.timer = setTimeout(() => pollMatchSearch(task), 2000);
     } else {
@@ -1866,7 +1892,7 @@
       if (localWorker !== worker) return;
       connected = true; pendingVersion = null;
       closeChoice(); closeMulligan(); closeLeaderPreview();
-      history.replaceState(null, "", i18n.homePath());
+      history.replaceState(null, "", gameHomePath());
       status("Локальное обучение", "online");
       receive(next);
     } finally {
@@ -1905,7 +1931,7 @@
         }, 90000);
         next = await localRequest({type: "create", name, difficulty});
         $("bot-setup-dialog").close();
-        history.replaceState(null, "", i18n.homePath());
+        history.replaceState(null, "", gameHomePath());
         connected = true;
         status("Локальная игра", "online");
       } else {
@@ -2098,7 +2124,7 @@
   $("leave-view").addEventListener("click", () => {
     disconnect(); state = null; selected = null; swaps.clear(); dirtyDeck = false;
     try { localStorage.removeItem("frontiers.room"); } catch {}
-    history.replaceState(null, "", i18n.homePath()); closeChoice(); status("Карточная дуэль для двоих"); render();
+    history.replaceState(null, "", gameHomePath()); closeChoice(); status("Карточная дуэль для двоих"); render();
   });
   $("journal-button").addEventListener("click", () => {
     const content = node("div"); content.append(node("p", "eyebrow", t("Хроника дуэли")), node("h2", "", t("События матча")));
@@ -2195,11 +2221,18 @@
     syncFullscreen();
     new ResizeObserver(syncTableCardProportions).observe($("hand"));
     document.querySelector(".leader-portrait .card-art").replaceWith(leaderPortrait());
-    $("create-room").disabled = $("join-room").disabled = true;
+    disableEntry(true);
     $("player-name").value = readStorage("frontiers.name") || "";
     const invite = new URLSearchParams(location.search).get("room");
     $("room-code").value = (invite || "").toUpperCase();
     try {
+      if (window.FrontiersTelegram) {
+        let identity;
+        try { identity = await window.FrontiersTelegram.ready; }
+        catch (error) { toast(t(error.message)); return; }
+        if (!$("player-name").value) $("player-name").value = identity.name;
+      }
+      await api("/api/session");
       catalogSource = await api("/api/catalog");
       profile = new window.FrontiersProfile(catalogSource);
       localizeCatalog();

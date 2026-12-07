@@ -19,7 +19,8 @@ class APITests(unittest.TestCase):
         self.store = RoomStore()
         self.app = create_app(self.store, secure_cookies=False)
         self.client = self.enterContext(TestClient(self.app))
-        self.tokens = ["a" * 43, "b" * 43, "c" * 43]
+        self.tokens = [self.app.state.sessions.issue() for _ in range(3)]
+        self.app.state.abuse.limits["create"] = (100,100)
 
     def headers(self, side):
         return {"cookie": f"{COOKIE}={self.tokens[side]}"}

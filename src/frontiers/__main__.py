@@ -15,7 +15,7 @@ def main() -> None:
     if not 1 <= args.port <= 65535:
         parser.error("Порт должен быть от 1 до 65535.")
     uvicorn.run("frontiers.app:app", host=args.host, port=args.port,
-                reload=args.reload, ws_max_size=16384)
+                reload=args.reload, ws_max_size=16384, proxy_headers=False)
 
 
 if __name__ == "__main__":
