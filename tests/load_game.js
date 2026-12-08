@@ -70,6 +70,12 @@ export function probeHealth() {
   sleep(Math.max(0, 5 - (Date.now() - started) / 1000));
 }
 
+export function setup() {
+  const response = http.get(BASE + '/api/load-test', {headers: {'X-Frontiers-Load-Token': __ENV.LOAD_TEST_TOKEN || ''}, tags: {name: 'load mode check'}});
+  if (response.status !== 200 || response.json('enabled') !== true)
+    throw new Error('Use the isolated load-test runner: this server has not enabled authenticated load mode. Public rate limits must stay enabled.');
+}
+
 export default function () {
   // Scenario-local iteration IDs exclude the independent health VU.
   const ordinal = execution.scenario.iterationInTest;
@@ -109,7 +115,7 @@ export default function () {
   }
   function request(side, path, body, name) {
     const params = { jar: players[side].jar, timeout: '5s', redirects: 0,
-      headers: { 'Content-Type': 'application/json', Origin: BASE }, tags: { name } };
+      headers: { 'Content-Type': 'application/json', Origin: BASE, 'X-Frontiers-Load-Token': __ENV.LOAD_TEST_TOKEN || '' }, tags: { name } };
     const response = body === null ? http.get(BASE + path, params) : http.post(BASE + path, JSON.stringify(body), params);
     if (response.timings.duration > 1000) console.warn(`${new Date().toISOString()} VU ${__VU} slow HTTP: ${name}; status=${response.status}; duration_ms=${response.timings.duration.toFixed(1)}`);
     if (path === '/api/rooms' && response.status === 503 && String(response.body).includes('Сервер заполнен')) {

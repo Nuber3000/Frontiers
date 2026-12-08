@@ -40,7 +40,7 @@ window.FrontiersProfile = function (catalog) {
         && round.scores.every(score => Number.isSafeInteger(score) && score >= 0))).slice(0, 100) : [];
   }
   return {
-    decks, history,
+    decks, history, validateDeck: validDeck,
     draft(faction) {
       faction = faction || read("lastFaction", "burgundy");
       const item = read("draft." + faction, null);
@@ -52,7 +52,8 @@ window.FrontiersProfile = function (catalog) {
       write("lastFaction", item.faction);
     },
     saveDeck(name, item, id = null) {
-      name = name.trim();
+      name = name.normalize("NFC").trim();
+      if (/[<>\\\p{C}]/u.test(name)) throw new Error("Введите название без HTML и управляющих символов.");
       if (!name || name.length > 40) throw new Error("Название колоды должно содержать от 1 до 40 символов.");
       if (!validDeck(item)) throw new Error("Эта колода содержит недоступные карты.");
       const items = decks();

@@ -16,3 +16,6 @@ tests/
 docs/
 assets/
 tools/
+
+.frontiers/
+*.sqlite3*

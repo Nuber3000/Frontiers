@@ -4,10 +4,6 @@ run-name: Load test - ${{ inputs.rooms }} rooms / ${{ inputs.seconds }}s / ${{ i
 on:
   workflow_dispatch:
     inputs:
-      base_url:
-        description: "Game origin to test, including http:// or https://"
-        required: true
-        type: string
       rooms:
         description: "Rooms (two players per room)"
         required: true
@@ -46,7 +42,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      BASE_URL: ${{ inputs.base_url }}
       ROOMS: ${{ inputs.rooms }}
       TEST_SECONDS: ${{ inputs.seconds }}
       THINK_MS: ${{ inputs.think_ms }}
@@ -58,55 +53,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate parameters and record run
-        shell: bash
+      - name: Install uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.6"
+
+      - name: Install Python and application
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          from datetime import datetime, timezone
-          from pathlib import Path
-          from urllib.parse import urlsplit
+          uv python install
+          uv sync --locked --extra test
 
-          origin = os.environ["BASE_URL"]
-          if not re.fullmatch(r"https?://[^\s/?#@]+", origin):
-              raise SystemExit("BASE_URL must be an exact origin without a path or credentials")
-          parsed = urlsplit(origin)
-          if not parsed.hostname:
-              raise SystemExit("BASE_URL must include a hostname")
-          parsed.port  # Validate a port if supplied.
-          if os.environ["ROOMS"] not in {"5", "10", "20", "40", "64", "96", "128"}:
-              raise SystemExit("Unsupported room count")
-          if os.environ["TEST_SECONDS"] not in {"60", "180", "300", "600"}:
-              raise SystemExit("Unsupported duration")
-          if os.environ["THINK_MS"] not in {"2000", "1000", "500", "250"}:
-              raise SystemExit("Unsupported command pause")
-          if os.environ["RAMP_SECONDS"] not in {"5", "30", "60", "120"}:
-              raise SystemExit("Unsupported ramp duration")
-          folder = Path("artifacts/load")
-          folder.mkdir(parents=True, exist_ok=True)
-          metadata = {key: os.environ[key] for key in (
-              "BASE_URL", "ROOMS", "TEST_SECONDS", "THINK_MS", "RAMP_SECONDS",
-              "GITHUB_SHA", "GITHUB_REF", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")}
-          metadata["prepared_at_utc"] = datetime.now(timezone.utc).isoformat()
-          (folder / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
-          PY
-
-      - name: Run k6 from GitHub runner
+      - name: Run isolated application and k6
         shell: bash
         run: |
           set -euo pipefail
           docker pull grafana/k6:2.3.0
-          date -u +%FT%TZ > artifacts/load/started-at.txt
-          docker run --rm --name frontiers-load-generator \
-            --user "$(id -u):$(id -g)" \
-            --mount "type=bind,src=$PWD/tests/load_game.js,dst=/scripts/load_game.js,readonly" \
-            --mount "type=bind,src=$PWD/artifacts/load,dst=/results" \
-            -e BASE_URL -e ROOMS -e SECONDS="$TEST_SECONDS" -e THINK_MS -e RAMP_SECONDS \
-            -e REPORT=/results/summary.json \
-            grafana/k6:2.3.0 --log-output=stdout run --quiet \
-            /scripts/load_game.js 2>&1 | tee artifacts/load/console.txt
+          uv run --locked --extra test python tests/run_load.py --docker \
+            --rooms "$ROOMS" --seconds "$TEST_SECONDS" --think-ms "$THINK_MS" \
+            --ramp-seconds "$RAMP_SECONDS" --output artifacts/load
 
       - name: Save report and console output
         if: always()
