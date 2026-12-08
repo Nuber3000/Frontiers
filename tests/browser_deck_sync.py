@@ -9,7 +9,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import uvicorn
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from frontiers.app import create_app
 
@@ -145,7 +145,7 @@ def run(channel, output):
                 a.locator(".saved-deck-item").filter(
                     has=a.get_by_role("heading", name=copy["name"], exact=True)
                 ).locator("[data-action=delete]").click()
-                assert a.locator(".saved-deck-item").count() == 1
+                expect(a.locator(".saved-deck-item")).to_have_count(1)
                 a.locator("#close-info").click()
                 contexts[0].set_offline(False)
                 wait_for(lambda: len(app.state.accounts.decks(uid)) == 1)
