@@ -1,0 +1,7 @@
+.account-dialog { max-width: 38rem; }
+.account-dialog input { width: 100%; min-width: 0; box-sizing: border-box; }
+.account-dialog > button { margin: .35rem .5rem .35rem 0; }
+.account-form { display: grid; gap: .7rem; }
+.account-form button { width: 100%; }
+#account-button { font-size: .9rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media(max-width:600px) { #account-button { max-width: 7rem; } }

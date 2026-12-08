@@ -27,6 +27,7 @@ class Seat:
     leader: str = "sun"
     deck: list[str] = field(default_factory=lambda: list(STARTER_DECK))
     ready: bool = False
+    account_id: str | None = None
 
 
 @dataclass
@@ -36,6 +37,8 @@ class Room:
     game: Game | None = None
     revision: int = 0
     source: str = ""
+    ranked: bool = False
+    on_finished: object = field(default=None, repr=False)
     waiting_since: float = field(default_factory=lambda: time.monotonic())
     waiting_ttl: float = 0
     touched: float = field(default_factory=time.monotonic)
@@ -80,14 +83,16 @@ class Room:
         if not self.online:
             self.disconnected_at = time.monotonic()
 
-    def join(self, session: str, name: str) -> int:
+    def join(self, session: str, name: str, *, account_id: str | None = None) -> int:
         self.ensure_alive()
         for index, seat in enumerate(self.seats):
             if hmac.compare_digest(seat.session, session):
                 return index
+        if account_id and any(seat.account_id==account_id for seat in self.seats):
+            raise RoomError("Нельзя занять оба места одним аккаунтом.",409)
         if len(self.seats) == 2:
             raise RoomError("В комнате уже два игрока.", 409)
-        self.seats.append(Seat(session, name))
+        self.seats.append(Seat(session, name, account_id=account_id))
         self.changed()
         return 1
 
@@ -117,14 +122,17 @@ class Room:
         if len(times) >= 180:
             raise RoomError("Слишком много команд. Подождите несколько секунд.", 429)
         times.append(now)
-        self.game = self.game.act(side, action, version)
+        candidate = self.game.act(side, action, version)
+        if candidate.phase=="finished" and self.on_finished:
+            self.on_finished(self,candidate)
+        self.game = candidate
         if self.game.phase == "finished":
             self.waiting_since = now
         self.changed()
 
     def view(self, side: int) -> dict:
         return {
-            "code": self.code, "me": side, "revision": self.revision,
+            "code": self.code, "me": side, "revision": self.revision, "ranked": self.ranked,
             "waiting_seconds": max(0, int(self.waiting_ttl - (time.monotonic() - self.waiting_since)))
                                if self.waiting_ttl and (self.game is None or self.game.phase == "finished") else None,
             "seats": [{"name": seat.name, "leader": seat.leader, "faction": LEADERS[seat.leader]["faction"], "ready": seat.ready,
@@ -160,6 +168,7 @@ class RoomStore:
         self.match_ttl = match_ttl
         self.disconnected_ttl = disconnected_ttl
         self.expired_waiting = 0
+        self.on_finished = None
 
     @property
     def online_count(self) -> int:
@@ -168,7 +177,7 @@ class RoomStore:
     def can_host(self, session: str) -> bool:
         return sum(room.seats[0].session == session for room in self.rooms.values()) < 8
 
-    def create(self, session: str, name: str, *, source: str = "") -> Room:
+    def create(self, session: str, name: str, *, source: str = "", account_id: str | None = None) -> Room:
         if len(self.rooms) >= self.max_rooms:
             raise RoomError("Сервер заполнен. Попробуйте создать комнату позже.", 503)
         if not self.can_host(session):
@@ -178,7 +187,7 @@ class RoomStore:
             code = "".join(secrets.choice(alphabet) for _ in range(8))
             if code not in self.rooms:
                 break
-        room = Room(code, [Seat(session, name)], source=source, waiting_ttl=self.waiting_ttl)
+        room = Room(code, [Seat(session, name, account_id=account_id)], source=source, waiting_ttl=self.waiting_ttl, on_finished=self.on_finished)
         self.rooms[code] = room
         return room
 

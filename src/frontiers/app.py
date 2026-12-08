@@ -10,11 +10,14 @@ import mimetypes
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import time
 from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
+from frontiers.accounts import Accounts, install_accounts, label
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -46,7 +49,7 @@ class NameBody(BaseModel):
         value = value.strip()
         if not value or any(ord(char) < 32 for char in value):
             raise ValueError("Введите имя без управляющих символов.")
-        return value
+        return label(value,32)
 
 
 class TelegramBody(BaseModel):
@@ -63,7 +66,7 @@ class ChallengeBody(BaseModel):
 class ReadyBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     leader: str = Field(default="sun", max_length=32)
-    deck: list[str] = Field(default_factory=lambda: list(STARTER_DECK), min_length=22, max_length=60)
+    deck: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=lambda: list(STARTER_DECK), min_length=22, max_length=60)
     ready: bool = True
 
 
@@ -90,7 +93,7 @@ def same_origin(origin: str | None, host: str | None) -> bool:
 
 
 def create_app(store: RoomStore | None = None, secure_cookies: bool | None = None,
-               abuse: AbuseGuard | None = None) -> FastAPI:
+               abuse: AbuseGuard | None = None, account_path: str | None = None) -> FastAPI:
     # Slim containers may lack /etc/mime.types; keep audio serving consistent.
     mimetypes.add_type("audio/ogg", ".ogg")
     room_store = store if store is not None else RoomStore(
@@ -106,6 +109,9 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     parsed_origin = urlparse(public_origin)
     if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc or parsed_origin.path or parsed_origin.query or parsed_origin.fragment:
         raise ValueError("FRONTIERS_PUBLIC_ORIGIN must be an HTTP(S) origin without a path")
+    load_token = os.getenv("FRONTIERS_LOAD_TEST_TOKEN", "") if os.getenv("FRONTIERS_LOAD_TEST_MODE", "0") == "1" else ""
+    if os.getenv("FRONTIERS_LOAD_TEST_MODE", "0") == "1" and (len(load_token) < 32 or parsed_origin.hostname not in {"localhost", "127.0.0.1", "::1"} or cookie_secure or os.getenv("FRONTIERS_REQUIRE_SESSION_SECRET", "0") == "1"):
+        raise ValueError("Load mode requires a private 32+ character token, loopback origin and non-production settings")
     signing_key = os.getenv("FRONTIERS_SESSION_SECRET", "")
     if not signing_key and os.getenv("FRONTIERS_REQUIRE_SESSION_SECRET", "0") == "1":
         raise ValueError("Set FRONTIERS_SESSION_SECRET to a private random value of at least 32 characters")
@@ -116,6 +122,12 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     guard = abuse if abuse is not None else AbuseGuard(
         site_key=os.getenv("FRONTIERS_TURNSTILE_SITE_KEY", ""),
         secret=os.getenv("FRONTIERS_TURNSTILE_SECRET_KEY", ""), hostname=parsed_origin.hostname)
+    data_dir=os.getenv("FRONTIERS_DATA_DIR", "")
+    if os.getenv("FRONTIERS_REQUIRE_SESSION_SECRET", "0")=="1" and not data_dir and account_path is None:
+        raise ValueError("Production accounts require FRONTIERS_DATA_DIR on a persistent volume")
+    database_path = account_path or (str(Path(data_dir) / "accounts.sqlite3") if data_dir else ":memory:")
+    accounts = Accounts(database_path)
+    room_store.on_finished=accounts.result
     google_verification, yandex_verification = verification_values(
         public_origin, os.getenv("FRONTIERS_GOOGLE_SITE_VERIFICATION", ""),
         os.getenv("FRONTIERS_YANDEX_VERIFICATION", ""))
@@ -142,6 +154,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     app.state.sessions = sessions
     app.state.cookie_name = cookie_name
     app.state.abuse = guard
+    app.state.accounts = accounts
 
     @app.middleware("http")
     async def request_policy(request: Request, call_next):
@@ -163,7 +176,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
             "img-src 'self' data:; base-uri 'none'; "
             f"frame-ancestors {ancestors}; form-action 'self'; "
             + ("frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com;" if guard.site_key else "connect-src 'self';"))
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats", "/api/telegram", "/api/security", "/api/session")) else "no-cache"
+        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats", "/api/telegram", "/api/security", "/api/session", "/api/account", "/api/shared-decks")) else "no-cache"
         if request.url.path.startswith(("/api/", "/ws/")) or request.url.path in {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/healthz", "/metrics"} or "room" in request.query_params:
             response.headers["X-Robots-Tag"] = "noindex, nofollow"
         if request.url.path == "/telegram":
@@ -174,6 +187,16 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         if response.status_code in {200, 206, 304} and request.url.path.startswith("/static/pyodide-0.29.3/"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
+
+    @app.exception_handler(sqlite3.Error)
+    async def storage_error(request, error):
+        logger.error("Persistent storage operation failed", exc_info=True)
+        return JSONResponse({"detail": "Хранилище временно недоступно. Повторите позже."}, status_code=503)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request,error):
+        # Never echo rejected passwords, auth tokens or arbitrary payloads.
+        return JSONResponse({"detail":"Проверьте формат и длину введённых данных."},status_code=422)
 
     @app.exception_handler(RoomError)
     async def room_error(request, error):
@@ -219,6 +242,8 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         return digest(nonce)
 
     def admit(request, identity, operation):
+        if request.state.load_test:
+            return
         source = request.state.source
         crowded = sum(room.source == source and (room.game is None or room.game.phase == "finished")
                       for room in room_store.rooms.values()) >= 5
@@ -230,6 +255,8 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     def membership(request, code):
         room = room_store.get(code)
         return room, room.member(session(request))
+
+    account_user=install_accounts(app,accounts,guard,cookie_secure,session,matchmaking)
 
     @app.get("/api/session", include_in_schema=False)
     async def bootstrap_session(request: Request, response: Response):
@@ -249,6 +276,12 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                             httponly=True, secure=cookie_secure,
                             samesite="none" if cookie_secure else "strict", max_age=SESSION_TTL, path="/")
         return {"platform": "telegram", "name": user["name"], "backend": "primary"}
+
+    @app.get("/api/load-test", include_in_schema=False)
+    async def load_test_status(request: Request):
+        if not request.state.load_test:
+            raise HTTPException(status_code=404)
+        return {"enabled": True}
 
     @app.get("/healthz")
     async def health():
@@ -290,7 +323,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         await room_store.cleanup()
         identity = session(request, response)
         admit(request, identity, "create")
-        room = room_store.create(identity, body.name, source=request.state.source)
+        room = room_store.create(identity, body.name, source=request.state.source, account_id=(account_user(request) or {}).get("id"))
         return room.view(0)
 
     @app.post("/api/matchmaking")
@@ -302,7 +335,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                     if request.headers.get("x-frontiers-client") == "telegram" else "web")
         if identity not in matchmaking.searches:
             admit(request, identity, "search")
-        return matchmaking.start(identity, body.name, platform=platform, source=request.state.source)
+        return matchmaking.start(identity, body.name, platform=platform, source=request.state.source, account_id=(account_user(request) or {}).get("id"))
 
     @app.get("/api/matchmaking")
     async def search_status(request: Request):
@@ -317,7 +350,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         room = room_store.get(code)
         async with room.lock:
             room_store.get(code)
-            side = room.join(session(request, response), body.name)
+            side = room.join(session(request, response), body.name, account_id=(account_user(request) or {}).get("id"))
             await room.broadcast()
             return room.view(side)
 
@@ -454,7 +487,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                               methods=["GET", "HEAD"], include_in_schema=False)
 
     app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
-    app.add_middleware(InputPolicy, resolver=resolver, guard=guard, origin=public_origin,
+    app.add_middleware(InputPolicy, resolver=resolver, guard=guard, origin=public_origin, load_token=load_token,
                        hsts=cookie_secure and parsed_origin.scheme == "https",
                        max_bytes=int(os.getenv("FRONTIERS_MAX_REQUEST_BYTES", "65536")),
                        read_seconds=float(os.getenv("FRONTIERS_REQUEST_READ_SECONDS", "10")))

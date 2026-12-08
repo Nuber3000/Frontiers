@@ -15,6 +15,7 @@ class Search:
     platform: str = "web"
     started_at: float = 0
     source: str = ""
+    account_id: str | None = None
 
 
 class Matchmaking:
@@ -37,15 +38,17 @@ class Matchmaking:
             ):
                 del self.searches[session]
 
-    def start(self, session: str, name: str, *, platform: str = "web", source: str = "") -> dict:
+    def start(self, session: str, name: str, *, platform: str = "web", source: str = "", account_id: str | None = None) -> dict:
         if platform not in {"web", "telegram"}:
             raise ValueError("Unknown platform")
         self.cleanup()
+        if account_id and any(other.account_id==account_id and key!=session for key,other in self.searches.items()):
+            raise RoomError("Поиск этого аккаунта уже открыт в другой вкладке.",409)
         if session not in self.searches:
             if len(self.searches) >= self.MAX_SEARCHES:
                 raise RoomError("Очередь поиска заполнена. Попробуйте позже.", 503)
             now = time.monotonic()
-            self.searches[session] = Search(name, now + self.WAITING_TTL, platform=platform, started_at=now, source=source)
+            self.searches[session] = Search(name, now + self.WAITING_TTL, platform=platform, started_at=now, source=source, account_id=account_id)
         return self.status(session)
 
     def status(self, session: str) -> dict:
@@ -88,6 +91,8 @@ class Matchmaking:
             for i, (first_session, first) in enumerate(waiting):
                 for j in range(i + 1, len(waiting)):
                     second_session, second = waiting[j]
+                    if first.account_id and first.account_id==second.account_id:
+                        continue
                     same = first.platform == second.platform
                     # Both players must have allowed cross-platform search.
                     if not same and min(now - first.started_at, now - second.started_at) < self.platform_wait:
@@ -104,8 +109,9 @@ class Matchmaking:
             _, i, j, host_index, guest_index = min(candidates)
             host, first = waiting[host_index]
             guest, second = waiting[guest_index]
-            room = self.rooms.create(host, first.name, source=first.source)
-            room.join(guest, second.name)
+            room = self.rooms.create(host, first.name, source=first.source, account_id=first.account_id)
+            room.join(guest, second.name, account_id=second.account_id)
+            room.ranked=bool(first.account_id and second.account_id and first.account_id!=second.account_id)
             first.room = second.room = room
             first.expires_at = second.expires_at = now + self.MATCHED_TTL
             waiting = [item for index, item in enumerate(waiting) if index not in (i, j)]

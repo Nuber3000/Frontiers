@@ -232,19 +232,20 @@
   function showSavedDecks() {
     const content = node("section", "profile-dialog saved-decks");
     const locked = state.seats[state.me].ready || busy;
-    content.append(node("h2", "", t("Мои колоды")), node("p", "muted", t("Состав и лидер сохраняются в этом браузере. Можно хранить до 50 именованных колод, включая незаконченные. Для матча нужно минимум 22 отряда.")));
+    content.append(node("h2", "", t("Мои колоды")), node("p", "muted", window.FrontiersAccounts.user ? (document.documentElement.lang === "en" ? "Decks are saved to your account. Up to 50 decks, including drafts." : "Колоды сохраняются в аккаунте. До 50 колод, включая незаконченные.") : t("Состав и лидер сохраняются в этом браузере. Можно хранить до 50 именованных колод, включая незаконченные. Для матча нужно минимум 22 отряда.")));
     const form = node("form", "save-deck-form"), label = node("label", "", t("Название новой колоды"));
     const name = node("input"); name.id = "saved-deck-name"; name.maxLength = 40; name.required = true;
     label.htmlFor = name.id;
     const save = node("button", "primary", t("Сохранить новую")); save.type = "submit"; save.disabled = locked;
     form.append(label, name, save);
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (locked || !name.value.trim()) return;
+      if (locked || save.disabled || !name.value.trim()) return;
+      save.disabled = true;
       try {
-        const saved = profile.saveDeck(name.value, currentDeck()); activeSavedDeck = saved.id;
+        const saved = await profile.saveDeck(name.value, currentDeck()); activeSavedDeck = saved.id;
         renderLobby(); showSavedDecks(); toast(t("Колода сохранена."));
-      } catch (error) { toast(error.message); }
+      } catch (error) { toast(error.message); } finally { save.disabled = false; }
     });
     content.append(form);
     const items = profile.decks().filter(saved => saved.faction === factionKey());
@@ -255,20 +256,26 @@
       const actions = node("div", "profile-actions");
       const load = button(t("Загрузить"), () => { loadSavedDeck(saved); $("info-dialog").close(); });
       load.disabled = locked; load.dataset.action = "load";
-      const update = button(t("Обновить состав"), () => {
+      const update = button(t("Обновить состав"), async () => {
         if (!confirm(t("Заменить состав и лидера колоды «{0}» текущим выбором?", saved.name))) return;
-        try { profile.saveDeck(saved.name, currentDeck(), saved.id); activeSavedDeck = saved.id; renderLobby(); showSavedDecks(); toast(t("Колода обновлена.")); }
+        try { await profile.saveDeck(saved.name, currentDeck(), saved.id); activeSavedDeck = saved.id; renderLobby(); showSavedDecks(); toast(t("Колода обновлена.")); }
         catch (error) { toast(error.message); }
       });
       update.disabled = locked || saved.faction !== factionKey(); update.dataset.action = "update";
-      const remove = button(t("Удалить"), () => {
+      const remove = button(t("Удалить"), async () => {
         if (!confirm(t("Удалить колоду «{0}»?", saved.name))) return;
         try {
-          profile.deleteDeck(saved.id); if (activeSavedDeck === saved.id) activeSavedDeck = null;
+          await profile.deleteDeck(saved.id); if (activeSavedDeck === saved.id) activeSavedDeck = null;
           renderLobby(); showSavedDecks();
         } catch (error) { toast(error.message); }
       }); remove.dataset.action = "delete";
-      actions.append(load, update, remove); item.append(actions); content.append(item);
+      actions.append(load, update, remove);
+      if (window.FrontiersAccounts.user) {
+        const share = button(document.documentElement.lang === "en" ? "Share" : "Поделиться", async () => {
+          try { await window.FrontiersAccounts.share(saved); } catch (error) { toast(error.message); }
+        }); share.dataset.action = "share"; actions.append(share);
+      }
+      item.append(actions); content.append(item);
     }
     showInfo(content);
   }
@@ -1902,7 +1909,8 @@
 
   async function enterRoom(join, local = false) {
     if (busy || matchSearch || !$("entry-form").reportValidity()) return;
-    const name = $("player-name").value.trim();
+    const name = $("player-name").value.normalize("NFC").trim();
+    if (name.length > 32 || /[<>\\\p{C}]/u.test(name)) { toast(t("Проверьте введённые данные.")); return; }
     const code = $("room-code").value.trim().toUpperCase();
     if (join && code.length !== 8) return toast(t("Введите восьмизначный код комнаты."));
     busy = true; disableEntry(true);
@@ -1983,13 +1991,15 @@
   });
   function startMatchSearch() {
     if (busy || state || !$("entry-form").reportValidity()) return;
-    const name = $("player-name").value.trim();
+    const name = $("player-name").value.normalize("NFC").trim();
+    if (name.length > 32 || /[<>\\\p{C}]/u.test(name)) { toast(t("Проверьте введённые данные.")); return; }
     matchSearch = {name, message: "Ищем соперника…"};
     disableEntry(false);
     renderMatchSearch();
     pollMatchSearch(matchSearch, {name});
   }
   function refreshLanguage() {
+    window.FrontiersAccounts.localize();
     window.FrontiersRoomCounter.localize();
     audio.syncControls();
     status(connectionText, connectionMode);
@@ -2234,7 +2244,8 @@
       }
       await api("/api/session");
       catalogSource = await api("/api/catalog");
-      profile = new window.FrontiersProfile(catalogSource);
+      profile = await window.FrontiersAccounts.attach(new window.FrontiersProfile(catalogSource), api, showInfo, toast, catalogSource);
+      await window.FrontiersAccounts.importLink(profile);
       localizeCatalog();
       tutorial = new window.FrontiersTutorial({begin: beginDeckTutorial, prepare: prepareTutorial, start: startTutorial,
         cancel: () => { if (!state?.tutorial) disconnect(); if (state?.tutorial_deck) tutorial.renderDeck(); }, exit: () => $("leave-view").click()});

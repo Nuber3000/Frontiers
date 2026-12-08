@@ -62,7 +62,7 @@ def run(channel, output):
                     first.locator('.saved-deck-item').filter(has=first.get_by_role('heading', name=name, exact=True)).wait_for()
                     first.locator('#close-info').click()
 
-                save('Стража <img src=x>')
+                save('Стража O’Brien')
                 first.locator('#collection .card-adjust button').first.click()
                 first.locator('#leader-select').select_option('fog')
                 modified = first.locator('#deck-count').inner_text()
@@ -71,7 +71,7 @@ def run(channel, output):
                 first.wait_for_selector('#connection.online')
                 assert first.locator('#deck-count').inner_text() == modified
                 assert first.locator('#leader-select').input_value() == 'fog'
-                first.locator('#deck-preset').select_option(label='Стража <img src=x>')
+                first.locator('#deck-preset').select_option(label='Стража O’Brien')
                 assert first.locator('#deck-count').inner_text() == original
                 assert first.locator('#leader-select').input_value() == 'sun'
                 first.locator('#faction-select').select_option('skone')
@@ -86,7 +86,7 @@ def run(channel, output):
                 first.locator('#close-info').click()
                 first.locator('#faction-select').select_option('burgundy')
                 first.locator('#saved-decks').click()
-                assert set(first.locator('.saved-deck-item h3').all_text_contents()) == {'Стража <img src=x>', 'Другая тактика'}
+                assert set(first.locator('.saved-deck-item h3').all_text_contents()) == {'Стража O’Brien', 'Другая тактика'}
                 first.locator('.saved-deck-item').filter(has=first.get_by_role('heading', name='Другая тактика', exact=True)).locator('[data-action="load"]').click()
                 assert first.locator('#faction-select').input_value() == 'burgundy'
                 assert first.locator('#deck-count').inner_text() == modified
