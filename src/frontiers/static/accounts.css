@@ -5,3 +5,7 @@
 .account-form button { width: 100%; }
 #account-button { font-size: .9rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media(max-width:600px) { #account-button { max-width: 7rem; } }
+
+.offline-dialog progress { width: 100%; accent-color: #c5a25e; }
+.offline-dialog button { margin: 12px 0; }
+.offline-dialog { max-width: 40rem; }

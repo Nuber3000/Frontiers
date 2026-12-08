@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from frontiers.catalog import STARTER_DECK, catalog_view
+from frontiers.offline_package import ENGINE_FILES, package
 from frontiers.engine import RuleError, StaleState
 from frontiers.matchmaking import Matchmaking
 from frontiers.security import SessionSigner, DEV_KEY, AbuseGuard, SecurityError, SourceResolver, InputPolicy
@@ -34,8 +35,7 @@ from frontiers.public_pages import PAGES, page_path, render_page, verification_v
 
 COOKIE = "frontiers_session"
 STATIC = Path(__file__).with_name("static")
-LOCAL_ENGINE_FILES = ("__init__.py", "cards.py", "models.py", "media.py", "shiron.py", "skone.py", "ellifarn.py",
-                      "udul.py", "catalog.py", "engine.py", "rooms.py", "bot.py", "tutorial.py", "local_match.py")
+LOCAL_ENGINE_FILES = ENGINE_FILES
 logger = logging.getLogger("frontiers")
 
 
@@ -314,6 +314,16 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     @app.get("/api/catalog")
     async def catalog():
         return catalog_view()
+
+    @app.get('/api/offline-package', include_in_schema=False)
+    def offline_package():
+        return package(public_origin,google_verification,yandex_verification,str(cookie_secure)+":"+str(bool(guard.site_key)))
+
+    @app.get('/service-worker.js', include_in_schema=False)
+    def service_worker():
+        manifest=package(public_origin,google_verification,yandex_verification,str(cookie_secure)+":"+str(bool(guard.site_key)))
+        source=(STATIC/'offline-worker.js').read_text(encoding='utf-8')
+        return Response(source.replace('__FRONTIERS_PACKAGE__',json.dumps(manifest,separators=(',',':'))),media_type='application/javascript',headers={'Cache-Control':'no-cache','Service-Worker-Allowed':'/'})
 
     @app.get("/api/local-engine", include_in_schema=False)
     async def local_engine():

@@ -1,6 +1,6 @@
 "use strict";
 window.FrontiersAccounts = (() => {
-  let user = null, call, open, notify, local, catalog, cloud = [];
+  let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
   const en = () => document.documentElement.lang === "en";
   const tr = (ru, english) => en() ? english : ru;
@@ -25,14 +25,30 @@ window.FrontiersAccounts = (() => {
     return {name: label(name), faction: item.faction, leader: item.leader, cards: [...item.cards]};
   }
   async function save(name, item, id = null) {
-    const deck = await call("/api/account/decks" + (id ? "/" + encodeURIComponent(id) : ""), payload(name, item));
-    cloud = [deck, ...cloud.filter(old => old.id !== deck.id)]; return deck;
+    const checked = payload(name, item);
+    return syncStore.saveDeck(checked.name, checked, id);
   }
   async function refresh() {
-    user = (await call("/api/account")).user;
+    if (navigator.onLine) {
+      try {
+        const current = (await call("/api/account", undefined, AbortSignal.timeout(4000))).user;
+        if (current?.id !== user?.id) { await window.FrontiersDeckSync.remember(current); location.reload(); return; }
+        user = current; await window.FrontiersDeckSync.remember(user);
+      } catch (error) { if (error.status && error.status < 500) throw error; }
+    }
     const button = document.getElementById("account-button");
     if (button) button.textContent = user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in");
   }
+  function syncLabel() {
+    if (!user || !syncStore) return "";
+    const status = syncStore.status();
+    if (status.error?.status === 401 || status.error?.status === 409) return tr("Колоды сохранены на устройстве. Войдите в тот же аккаунт, чтобы отправить изменения.", "Decks are saved on this device. Sign in to the same account to upload changes.");
+    if (status.pending) return tr(`Сохранено на устройстве. Ожидают синхронизации: ${status.pending}.`, `Saved on this device. Pending changes: ${status.pending}.`);
+    return navigator.onLine ? tr("Колоды сохранены на устройстве и на сервере.", "Decks are saved on this device and on the server.") : tr("Локальная копия колод доступна без интернета.", "Your local deck copy is available offline.");
+  }
+  window.addEventListener("frontiers:decks-updated", () => {
+    for (const element of document.querySelectorAll(".deck-sync-status")) element.textContent = syncLabel();
+  });
   async function show() {
     await refresh();
     const section = el("section", "", "profile-dialog account-dialog");
@@ -40,17 +56,18 @@ window.FrontiersAccounts = (() => {
     if (user) {
       section.append(el("h3", user.username), el("p", tr(`Рейтинг: ${user.rating} · Матчей: ${user.games}`, `Rating: ${user.rating} · Matches: ${user.games}`)),
         el("p", tr("Рейтинг меняется в поиске соперника, когда оба игрока вошли в аккаунты. Комнаты с друзьями и боты не влияют на рейтинг.", "Rating changes in matchmaking when both players are signed in. Private rooms and bots do not affect rating.")),
-        el("p", tr("Сохранённые колоды доступны на всех ваших устройствах. Черновик и история остаются в браузере.", "Saved decks are available on all your devices. Drafts and history stay in this browser.")));
+        el("p", tr("Колоды сохраняются на этом устройстве и синхронизируются с аккаунтом при подключении. Черновик и история остаются в браузере.", "Decks are saved on this device and sync to your account when connected. Drafts and history stay in this browser.")));
+      section.append(el("p", syncLabel(), "deck-sync-status muted"));
       const migration = action(tr("Перенести колоды из браузера", "Copy browser decks to account"), async () => {
         const originals = local.decks(); let count = 0;
         for (const deck of originals) {
-          if (cloud.some(other => JSON.stringify(payload(other.name, other)) === JSON.stringify(payload(deck.name, deck)))) continue;
+          if (syncStore.decks().some(other => JSON.stringify(payload(other.name, other)) === JSON.stringify(payload(deck.name, deck)))) continue;
           await save(deck.name, deck); count++;
         }
         notify(tr(`Перенесено колод: ${count}.`, `Decks copied: ${count}.`));
       });
       const change = action(tr("Изменить пароль", "Change password"), () => passwordForm());
-      section.append(migration, change, action(tr("Выйти", "Sign out"), async () => { await call("/api/account/logout", {}); location.reload(); }));
+      section.append(migration, change, action(tr("Выйти", "Sign out"), async () => { await call("/api/account/logout", {}); await window.FrontiersDeckSync.forget(); location.reload(); }));
     } else {
       section.append(el("p", tr("Войдите, чтобы хранить колоды на сервере, делиться ими и играть на рейтинг. Без входа можно играть как гость.", "Sign in to save decks online, share them and play for rating. You can also play as a guest.")));
       const form = el("form", "", "account-form");
@@ -61,6 +78,7 @@ window.FrontiersAccounts = (() => {
         const title = el("label", text); title.htmlFor = input.id; form.append(title, input);
       }
       const login = el("button", tr("Войти", "Sign in"), "primary"), register = el("button", tr("Создать аккаунт", "Create account"));
+      login.disabled = register.disabled = !navigator.onLine;
       login.type = register.type = "submit"; login.value = "login"; register.value = "register";
       form.append(login, register);
       form.addEventListener("submit", async event => {
@@ -91,6 +109,11 @@ window.FrontiersAccounts = (() => {
   }
   async function share(deck) {
     if (!user) { show(); return; }
+    if (!navigator.onLine) throw new Error(tr("Для обмена колодами нужен интернет.", "An internet connection is required to share decks."));
+    await syncStore.sync();
+    if (syncStore.status().pending || syncStore.status().error) throw new Error(tr("Дождитесь синхронизации колоды и повторите попытку.", "Wait for deck synchronization and try again."));
+    const current = syncStore.decks().find(item => item.id === deck.id);
+    if (!current || JSON.stringify(payload(current.name, current)) !== JSON.stringify(payload(deck.name, deck))) throw new Error(tr("Колода изменилась. Откройте её заново перед отправкой.", "The deck changed. Reopen it before sharing."));
     const result = await call(`/api/account/decks/${encodeURIComponent(deck.id)}/share`, {});
     const url = new URL(en() ? "/en/" : "/ru/", location.origin); url.searchParams.set("deck", result.code);
     const section = el("section", "", "profile-dialog account-dialog"), input = el("input", "");
@@ -127,22 +150,32 @@ window.FrontiersAccounts = (() => {
       const button = document.getElementById("account-button");
       if (button) button.textContent = user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in");
     },
+    syncLabel,
     async attach(profile, api, showInfo, toast, source) {
       catalog = source;
       local = profile; call = api; open = showInfo; notify = toast;
-      user = (await call("/api/account")).user;
+      try {
+        if (!navigator.onLine) throw new TypeError("offline");
+        user = (await call("/api/account", undefined, AbortSignal.timeout(4000))).user;
+        await window.FrontiersDeckSync.remember(user);
+      } catch (error) {
+        if (error.status && error.status < 500) throw error;
+        user = await window.FrontiersDeckSync.cachedUser();
+      }
       const button = action(user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in"), show); button.id = "account-button";
       document.getElementById("display-controls").prepend(button);
       if (!user) return profile;
-      cloud = (await call("/api/account/decks")).decks;
-      return {...profile, decks: () => structuredClone(cloud), saveDeck: save,
+      syncStore = await window.FrontiersDeckSync.create(user, call, local.validateDeck, notify);
+      if (navigator.onLine) {
+        if (!syncStore.decks().length) await syncStore.sync(); else syncStore.sync().catch(() => {});
+      }
+      return {...profile, decks: syncStore.decks, saveDeck: save, deleteDeck: syncStore.deleteDeck,
         record(state) {
           profile.record(state);
           if (state.game?.phase === "finished" && !results.has(state.game.match_id)) {
             results.add(state.game.match_id); refresh().catch(error => notify(error.message));
           }
-        },
-        async deleteDeck(id) { await call(`/api/account/decks/${encodeURIComponent(id)}/delete`, {}); cloud = cloud.filter(deck => deck.id !== id); }};
+        }};
     },
   };
 })();

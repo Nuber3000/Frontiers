@@ -2,6 +2,9 @@
 
 window.FrontiersI18n = (() => {
   const gameEnglish = Object.freeze({
+  "Офлайн-игра": "Offline play",
+  "Для сетевой игры нужен интернет.": "An internet connection is required for online play.",
+  "Аккаунт изменился. Войдите снова для синхронизации.": "The account has changed. Sign in again to sync.",
   "Хранилище временно недоступно. Повторите позже.": "Storage is temporarily unavailable. Try again later.",
   "Проверьте формат и длину введённых данных.": "Check the format and length of your input.",
   "Введите текст без HTML и управляющих символов.": "Enter text without HTML or control characters.",

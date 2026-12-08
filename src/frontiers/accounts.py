@@ -13,7 +13,7 @@ import time
 import unicodedata
 from collections import Counter
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Path as PathParameter
 from fastapi import Request, Response
@@ -95,6 +95,28 @@ class DeckBody(BaseModel):
                 raise RoomError("Колода содержит недоступные карты.")
         # Saved drafts may be incomplete; ready() still checks the full playable deck.
         return self.model_dump()
+
+
+def deck_revision(payload):
+    value = [payload["name"], payload["faction"], payload["leader"], payload["cards"]]
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+class SyncOperation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nonce: str = Field(pattern=r"^[0-9a-f]{32}$")
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    type: Literal["put", "delete"]
+    base: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    deck: DeckBody | None = None
+
+
+class DeckSyncBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    owner: str = Field(pattern=r"^[0-9a-f]{32}$")
+    operations: list[SyncOperation] = Field(max_length=10)
 
 
 def password_hash(password, salt):
@@ -229,7 +251,11 @@ class Accounts:
     def decks(self, uid):
         with self.lock:
             return [
-                {"id": r["id"], **json.loads(r["payload"])}
+                {
+                    "id": r["id"],
+                    **json.loads(r["payload"]),
+                    "revision": deck_revision(json.loads(r["payload"])),
+                }
                 for r in self.db.execute(
                     "SELECT id,payload FROM decks WHERE user_id=? ORDER BY rowid DESC",
                     (uid,),
@@ -260,7 +286,71 @@ class Accounts:
                     "INSERT INTO decks VALUES(?,?,?)",
                     (deck_id, uid, json.dumps(payload, ensure_ascii=False)),
                 )
-        return {"id": deck_id, **payload}
+        return {"id": deck_id, **payload, "revision": deck_revision(payload)}
+
+    def sync(self, uid, operations):
+        # IDs make creation retries idempotent; revisions prevent stale overwrites.
+        results = []
+        with self.lock, self.db:
+            for operation in operations:
+                payload = operation.deck.checked() if operation.deck else None
+                if operation.type == "put" and payload is None:
+                    raise RoomError("Не указан состав колоды.")
+                row = self.db.execute(
+                    "SELECT user_id,payload FROM decks WHERE id=?", (operation.id,)
+                ).fetchone()
+                if row and row["user_id"] != uid:
+                    raise RoomError("Колода не найдена.", 404)
+                current = json.loads(row["payload"]) if row else None
+                revision = deck_revision(current) if current else None
+                result = {"nonce": operation.nonce, "id": operation.id}
+                if (
+                    operation.type == "put"
+                    and current
+                    and revision == deck_revision(payload)
+                ):
+                    result.update(
+                        status="saved",
+                        deck={"id": operation.id, **current, "revision": revision},
+                    )
+                elif operation.type == "delete" and not current:
+                    result.update(status="deleted")
+                elif operation.base != revision:
+                    result.update(
+                        status="conflict",
+                        server={"id": operation.id, **current, "revision": revision}
+                        if current
+                        else None,
+                    )
+                elif operation.type == "delete":
+                    self.db.execute(
+                        "DELETE FROM decks WHERE id=? AND user_id=?",
+                        (operation.id, uid),
+                    )
+                    result.update(status="deleted")
+                else:
+                    if (
+                        not current
+                        and self.db.execute(
+                            "SELECT count(*) FROM decks WHERE user_id=?", (uid,)
+                        ).fetchone()[0]
+                        >= 50
+                    ):
+                        raise RoomError("Можно сохранить до 50 колод.")
+                    self.db.execute(
+                        "INSERT INTO decks(id,user_id,payload) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+                        (operation.id, uid, json.dumps(payload, ensure_ascii=False)),
+                    )
+                    result.update(
+                        status="saved",
+                        deck={
+                            "id": operation.id,
+                            **payload,
+                            "revision": deck_revision(payload),
+                        },
+                    )
+                results.append(result)
+            return {"account_id": uid, "results": results, "decks": self.decks(uid)}
 
     def share(self, uid, deck_id):
         with self.lock, self.db:
@@ -416,6 +506,13 @@ def install_accounts(app, store, guard, secure, game_session, queue):
             cookie, path="/", secure=secure, httponly=True, samesite="strict"
         )
         return {"status": "ok"}
+
+    @app.post("/api/account/deck-sync")
+    async def deck_sync(body: DeckSyncBody, request: Request):
+        uid = current(request, True)["id"]
+        if body.owner != uid:
+            raise RoomError("Аккаунт изменился. Войдите снова для синхронизации.", 409)
+        return store.sync(uid, body.operations)
 
     @app.get("/api/account/decks")
     async def decks(request: Request):
