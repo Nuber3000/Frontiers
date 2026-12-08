@@ -72,3 +72,19 @@ body:not(.in-room) #landing { height: auto; min-height: calc(100dvh - 156px); }
   .public-page .public-content { padding: 0 20px 28px; }
   #landing h1 { display: block; font-size: 27px; }
 }
+
+/* Fullscreen guidance is shared by the game and public pages. */
+.fullscreen-help { box-sizing: border-box; max-height: calc(100dvh - 28px); overflow-y: auto; color: #efe7d6; background: #241c1d; border: 1px solid #a88445; border-radius: 12px; }
+.fullscreen-help::backdrop { background: #000a; backdrop-filter: blur(4px); }
+.fullscreen-help p, .fullscreen-help li { line-height: 1.55; }
+.fullscreen-help ol { padding-left: 1.4em; }
+.fullscreen-help li { margin-block: .7em; }
+.fullscreen-help > button { display: block; margin-left: auto; }
+.fullscreen-help .primary { color: #171314; background: #c5a25e; }
+@media (max-width: 480px) {
+  .topbar { gap: 8px; }
+  .topbar .brand { font-size: clamp(12px, 3.6vw, 17px); letter-spacing: 2px; gap: 7px; white-space: nowrap; }
+  .topbar .display-controls { gap: 5px; flex-shrink: 0; }
+  .topbar .display-controls button { width: 36px; height: 38px; flex-shrink: 0; }
+  .topbar .display-controls #account-button { font-size: 11px; max-width: 36px; }
+}

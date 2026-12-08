@@ -96,6 +96,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                abuse: AbuseGuard | None = None, account_path: str | None = None) -> FastAPI:
     # Slim containers may lack /etc/mime.types; keep audio serving consistent.
     mimetypes.add_type("audio/ogg", ".ogg")
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
     room_store = store if store is not None else RoomStore(
         max_rooms=int(os.getenv("FRONTIERS_MAX_ROOMS", "128")),
         waiting_ttl=float(os.getenv("FRONTIERS_WAITING_ROOM_TTL", "900")),

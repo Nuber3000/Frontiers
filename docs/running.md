@@ -182,3 +182,22 @@ python3 -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 tests/browser_skone.py --browser msedge
 ```
+
+
+### Safari на iPhone
+
+В Safari на iPhone полноэкранный режим для всей HTML-страницы недоступен через
+обычный Fullscreen API. Кнопка разворота открывает инструкцию: «Поделиться» →
+«На экран „Домой“», затем запуск Frontiers по новому значку. Если Safari предлагает
+«Open as Web App», этот переключатель нужно включить. Запуск с экрана «Домой»
+использует standalone-режим без панелей Safari; системная строка состояния остаётся.
+В уже установленном приложении подсказка скрывается. На поддерживаемых устройствах
+кнопка продолжает включать обычный Fullscreen API, включая вариант WebKit.
+
+Манифест и метаданные добавлены ко всем публичным страницам. Офлайн-кеширование
+не включается. Проверка: `python tests/browser_iphone_fullscreen.py`; она эмулирует
+отсутствующие API iPhone и установленный режим и проверяет настоящий fullscreen
+в настольном браузере. Установка на физический iPhone проверяется отдельно.
+
+Основание: [инструкция Apple](https://support.apple.com/en-lamr/guide/iphone/iphea86e5236/ios)
+и [ограничение WebKit](https://bugs.webkit.org/show_bug.cgi?id=206854).

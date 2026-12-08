@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Frontiers",
+  "short_name": "Frontiers",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#171314",
+  "theme_color": "#241719",
+  "icons": [
+    {
+      "src": "/static/images/common/app-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/images/common/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

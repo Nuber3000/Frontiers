@@ -294,4 +294,6 @@ def render_page(language, page, origin, google="", yandex=""):
                   '<main class="public-content">' + nav + f'<h1>{title}</h1>' + PAGES[page][2] + nav + '</main>'
                   '<footer>Frontiers · <a href="https://t.me/Nuber3000" rel="noopener noreferrer">Tg @Nuber3000</a></footer>' + sound_dialog + '</body></html>')
     markup = localized(markup, language)
+    if page:
+        markup = markup.replace("</head>", '<link rel="manifest" href="/static/app.webmanifest">\n<link rel="apple-touch-icon" href="/static/images/common/app-icon.png" sizes="1024x1024">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="apple-mobile-web-app-title" content="Frontiers">\n<meta name="apple-mobile-web-app-status-bar-style" content="default">' + "</head>")
     return markup.replace('<html lang="ru">', f'<html lang="{language}" data-page-language="{language}">')
