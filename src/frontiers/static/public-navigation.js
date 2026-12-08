@@ -5,7 +5,7 @@
   let labels = JSON.parse(document.getElementById("public-controls-translations")?.textContent || "{}");
   let currentURL = location.href, request = null, serial = 0, bootstrapping = null;
   let gameLoaded = !articleActive;
-  const persistent = new Set(["sound-dialog", "game-tooltip", "navigation-error"]);
+  const persistent = new Set(["sound-dialog", "game-tooltip", "navigation-error", "fullscreen-help"]);
   let homeFrames = articleActive ? null : gameFrames();
   if (articleActive) gameFrames().forEach(element => { element.dataset.articleFrame = ""; });
   const hiddenStates = new Map(), scrollPositions = new Map();
@@ -36,28 +36,75 @@
     languageButton.setAttribute("aria-label", label);
     languageButton.dataset.tooltip = label;
   }
+  const standaloneQuery = window.matchMedia("(display-mode: standalone)");
+  const fullscreenQuery = window.matchMedia("(display-mode: fullscreen)");
+  const isIPhone = /iPhone|iPod/.test(navigator.userAgent);
+  function fullscreenAPI() {
+    if (document.fullscreenEnabled && document.documentElement.requestFullscreen && document.exitFullscreen)
+      return {enter: () => document.documentElement.requestFullscreen(), exit: () => document.exitFullscreen()};
+    if (document.webkitFullscreenEnabled && document.documentElement.webkitRequestFullscreen && document.webkitExitFullscreen)
+      return {enter: () => document.documentElement.webkitRequestFullscreen(), exit: () => document.webkitExitFullscreen()};
+    return null;
+  }
+  const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const isStandalone = () => navigator.standalone === true || standaloneQuery.matches || fullscreenQuery.matches;
+  let fullscreenHelp = null;
+  const installationCopy = {
+    ru: ["Игра без панелей Safari", "На iPhone запустите Frontiers с экрана «Домой», чтобы играть без адресной строки и панели Safari.",
+      "В Safari нажмите «Поделиться» — значок со стрелкой вверх.",
+      "Выберите «На экран „Домой“». Если есть переключатель открытия как веб-приложения, включите его.",
+      "Нажмите «Добавить» и откройте Frontiers по значку на экране «Домой».", "Понятно", "Как играть на весь экран"],
+    en: ["Play without Safari bars", "On iPhone, launch Frontiers from your Home Screen to play without Safari's address bar and toolbar.",
+      "In Safari, tap Share — the icon with an upward arrow.",
+      "Choose Add to Home Screen. Enable Open as Web App if the switch is shown.",
+      "Tap Add, then open Frontiers using its Home Screen icon.", "Got it", "How to play fullscreen"],
+  };
+  function showFullscreenHelp() {
+    if (!fullscreenHelp) {
+      fullscreenHelp = document.createElement("dialog");
+      fullscreenHelp.id = "fullscreen-help"; fullscreenHelp.className = "sound-dialog fullscreen-help";
+      fullscreenHelp.setAttribute("aria-labelledby", "fullscreen-help-title");
+      document.body.append(fullscreenHelp);
+    }
+    const copy = installationCopy[document.documentElement.lang === "en" ? "en" : "ru"];
+    const title = document.createElement("h2"), description = document.createElement("p"), steps = document.createElement("ol"), close = document.createElement("button");
+    title.id = "fullscreen-help-title"; title.textContent = copy[0]; description.textContent = copy[1];
+    for (const text of copy.slice(2, 5)) { const item = document.createElement("li"); item.textContent = text; steps.append(item); }
+    close.type = "button"; close.className = "primary"; close.textContent = copy[5]; close.addEventListener("click", () => fullscreenHelp.close());
+    fullscreenHelp.replaceChildren(title, description, steps, close);
+    fullscreenHelp.showModal();
+  }
   let changingFullscreen = false;
   function syncFullscreen() {
-    const active = !!document.fullscreenElement;
-    fullscreenButton.hidden = !document.fullscreenEnabled || typeof document.documentElement.requestFullscreen !== "function";
+    const active = isFullscreen(), native = fullscreenAPI();
+    const install = !native && isIPhone && !isStandalone() && !window.FrontiersTelegram;
+    fullscreenButton.hidden = !native && !install;
     fullscreenButton.disabled = changingFullscreen;
     fullscreenButton.setAttribute("aria-pressed", String(active));
-    fullscreenButton.setAttribute("aria-label", t(active ? "Выйти из полноэкранного режима" : "На весь экран"));
-    fullscreenButton.dataset.tooltip = t(active ? "Выйти из полноэкранного режима (Esc)" : "На весь экран");
+    const copy = installationCopy[document.documentElement.lang === "en" ? "en" : "ru"];
+    const label = install ? copy[6] : t(active ? "Выйти из полноэкранного режима" : "На весь экран");
+    fullscreenButton.setAttribute("aria-label", label);
+    fullscreenButton.dataset.tooltip = install ? label : t(active ? "Выйти из полноэкранного режима (Esc)" : "На весь экран");
+    fullscreenButton.dataset.fullscreenMode = install ? "install" : "native";
+    if (install) fullscreenButton.setAttribute("aria-haspopup", "dialog"); else fullscreenButton.removeAttribute("aria-haspopup");
     const paths = active ? "M3 8h5V3M16 3v5h5M3 16h5v5M16 21v-5h5" : "M8 3H3v5M16 3h5v5M3 16v5h5M16 21h5v-5";
     fullscreenButton.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + paths + '"/></svg>';
   }
   fullscreenButton.addEventListener("click", async () => {
     if (changingFullscreen) return;
+    const native = fullscreenAPI();
+    if (!native) { if (isIPhone && !isStandalone()) showFullscreenHelp(); return; }
     changingFullscreen = true; syncFullscreen();
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
+      if (isFullscreen()) await native.exit(); else await native.enter();
     } catch {
-      // A denied fullscreen request must leave navigation and controls usable.
+      // Keep navigation and controls available if the browser denies fullscreen.
     } finally { changingFullscreen = false; syncFullscreen(); }
   });
   document.addEventListener("fullscreenchange", syncFullscreen);
+  document.addEventListener("webkitfullscreenchange", syncFullscreen);
+  standaloneQuery.addEventListener?.("change", syncFullscreen);
+  fullscreenQuery.addEventListener?.("change", syncFullscreen);
   languageButton.addEventListener("click", () => {
     if (!articleActive) return; // The game's handler preserves its current state.
     const other = document.documentElement.lang === "ru" ? "en" : "ru";
