@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import secrets
 import subprocess
 import sys
 import time
@@ -24,20 +25,25 @@ assert len(list((STATIC / "audio").glob("*.ogg"))) == 14
 assert not list((STATIC / "audio").glob("*.mp3"))
 
 base = "http://127.0.0.1:8000"
-server = subprocess.Popen([sys.executable, "-m", "frontiers", "--host", "127.0.0.1", "--port", "8000"],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-try:
-    for attempt in range(100):
-        try:
-            with urllib.request.urlopen(base + "/healthz", timeout=1) as response:
-                assert json.load(response)["status"] == "ok"
-            break
-        except (urllib.error.URLError, TimeoutError):
-            if server.poll() is not None:
-                raise RuntimeError(server.stderr.read().decode())
-            time.sleep(.1)
-    else:
+def start_server():
+    process = subprocess.Popen([sys.executable, "-m", "frontiers", "--host", "127.0.0.1", "--port", "8000"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        for attempt in range(100):
+            try:
+                with urllib.request.urlopen(base + "/healthz", timeout=1) as response:
+                    assert json.load(response)["status"] == "ok"
+                return process
+            except (urllib.error.URLError, TimeoutError):
+                if process.poll() is not None:raise RuntimeError(process.stderr.read().decode())
+                time.sleep(.1)
         raise RuntimeError("Runtime did not become healthy")
+    except BaseException:
+        process.terminate();process.wait(timeout=10);raise
+
+
+server = start_server()
+try:
     with urllib.request.urlopen(base + "/api/catalog") as response:
         catalog = json.load(response)
     for path, mime in [("/", "text/html"), ("/static/local-profile.js", "javascript"),
@@ -61,9 +67,22 @@ try:
     for client in clients:
         room = post(client, f"/api/rooms/{code}/ready", {"leader": room["my_leader"], "deck": room["my_deck"], "ready": True})
     assert room["game"]["phase"] == "mulligan"
+    username = "smoke_" + secrets.token_hex(4)
+    account = post(clients[0], "/api/account/register", {"username": username, "password": secrets.token_urlsafe(24)})["user"]
+    payload = {"name": "Runtime persistence", "faction": "burgundy", "leader": "sun", "cards": room["my_deck"]}
+    saved = post(clients[0], "/api/account/decks", payload)
+    shared = post(clients[0], "/api/account/decks/" + saved["id"] + "/share", {})
+    with clients[1].open(base + "/api/shared-decks/" + shared["code"]) as response:
+        assert json.load(response) == payload
+    server.terminate();server.wait(timeout=10)
+    server = start_server()
+    with clients[0].open(base + "/api/account") as response:
+        assert json.load(response)["user"]["id"] == account["id"]
+    with clients[0].open(base + "/api/account/decks") as response:
+        assert json.load(response)["decks"] == [saved]
     print(json.dumps({"runtime": "healthy", "uid": os.getuid(), "webp": webp_count,
                       "static_bytes": sum(path.stat().st_size for path in STATIC.rglob("*") if path.is_file()),
-                      "all_leader_assets": "ok", "two_player_match": "ok", "no_duplicate_source": True}))
+                      "all_leader_assets": "ok", "accounts_after_restart": "ok", "shared_decks": "ok", "two_player_match": "ok", "no_duplicate_source": True}))
 finally:
     server.terminate()
     server.wait(timeout=10)
