@@ -35,10 +35,13 @@ def run(channel, output):
     app = create_app()
     app.state.abuse.limits["auth"] = (100, 100)
     update = [False]
+    incompatible_document = [False]
     fail_download = [True]
 
     @app.middleware("http")
     async def updated_worker(request, call_next):
+        if request.url.path == "/ru/" and incompatible_document[0]:
+            return Response("<!doctype html><title>Next build</title><p id='incompatible-document'>Next build</p>", media_type="text/html")
         if (
             request.url.path == "/static/images/udul/udul_horde.webp"
             and fail_download[0]
@@ -216,6 +219,7 @@ def run(channel, output):
                 page.locator("#saved-decks").click()
                 page.locator("#saved-deck-name").fill("Account offline deck")
                 page.locator(".save-deck-form button").click()
+                page.get_by_role("heading", name="Account offline deck", exact=True).wait_for()
                 page.locator(".deck-sync-status").filter(
                     has_text="на устройстве и на сервере"
                 ).wait_for(timeout=30000)
@@ -259,6 +263,11 @@ def run(channel, output):
                     == len(original["cards"]) + 1
                 )
                 page.locator("#close-info").click()
+                incompatible_document[0] = True
+                page.goto(origin + "/ru/", wait_until="domcontentloaded")
+                expect(page.locator("#play-bot")).to_be_enabled(timeout=20000)
+                assert not page.locator("#incompatible-document").count()
+                incompatible_document[0] = False
                 update[0] = True
                 page.evaluate(
                     "async () => {window.__beforeUpdate=performance.timeOrigin;await (await navigator.serviceWorker.getRegistration('/')).update();}"
@@ -291,6 +300,7 @@ def run(channel, output):
                             "interrupted_download_retry": "ok",
                             "audio_range": "ok",
                             "private_api_not_cached": "ok",
+                            "coherent_document_and_scripts": "ok",
                             "update_without_midmatch_reload": "ok",
                             "package_survives_update": "ok",
                             "js_errors": errors,

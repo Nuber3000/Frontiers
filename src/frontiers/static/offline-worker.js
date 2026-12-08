@@ -99,11 +99,11 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate" && (pages.has(url.pathname) || url.pathname === "/")) {
     event.respondWith((async () => {
-      try { return await fetch(request); }
-      catch {
-        const cache = await caches.open(CACHE);
-        return await cache.match(url.pathname) || await cache.match(self.navigator.language?.startsWith("ru") ? "/ru/" : "/en/");
-      }
+      // The document and scripts must belong to the same installed build,
+      // including while a new worker waits for an ongoing match to finish.
+      const cache = await caches.open(CACHE);
+      const cached = await cache.match(url.pathname) || (url.pathname === "/" ? await cache.match(self.navigator.language?.startsWith("ru") ? "/ru/" : "/en/") : null);
+      return cached || fetch(request);
     })()); return;
   }
   // Only exact public resource URLs are cached. Authentication and games stay network-only.

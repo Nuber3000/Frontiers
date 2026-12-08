@@ -44,6 +44,8 @@ window.FrontiersAccounts = (() => {
     const status = syncStore.status();
     if (status.error?.status === 401 || status.error?.status === 409) return tr("Колоды сохранены на устройстве. Войдите в тот же аккаунт, чтобы отправить изменения.", "Decks are saved on this device. Sign in to the same account to upload changes.");
     if (status.pending) return tr(`Сохранено на устройстве. Ожидают синхронизации: ${status.pending}.`, `Saved on this device. Pending changes: ${status.pending}.`);
+    if (navigator.onLine && status.error) return tr("Локальная копия доступна. Не удалось проверить изменения на сервере; повторим подключение автоматически.", "Your local copy is available. Could not check server changes; we will retry automatically.");
+    if (navigator.onLine && !status.lastSync) return tr("Проверяем колоды на сервере…", "Checking server decks…");
     return navigator.onLine ? tr("Колоды сохранены на устройстве и на сервере.", "Decks are saved on this device and on the server.") : tr("Локальная копия колод доступна без интернета.", "Your local deck copy is available offline.");
   }
   window.addEventListener("frontiers:decks-updated", () => {
