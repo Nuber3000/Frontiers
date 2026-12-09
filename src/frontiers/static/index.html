@@ -38,6 +38,8 @@
   <script src="/static/public-navigation.js" defer></script>
   <script src="/static/security.js" defer></script>
   <link rel="stylesheet" href="/static/accounts.css">
+  <script src="/static/offline.js" defer></script>
+  <script src="/static/deck-sync.js" defer></script>
   <script src="/static/accounts.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -75,7 +77,7 @@
         <label for="room-code">Код комнаты</label>
         <div class="join-fields"><input id="room-code" maxlength="8" autocomplete="off" placeholder="ABCD2345"><button id="join-room" type="button">Войти</button></div>
         <p class="muted small">Создайте комнату и отправьте другу приглашение.</p>
-        <div class="entry-actions"><button id="rules-button" class="text-button" type="button">Обучение</button><button id="landing-history" class="text-button" type="button">История матчей</button><button id="support-button" class="text-button" type="button">Поддержать проект</button></div>
+        <div class="entry-actions"><button id="rules-button" class="text-button" type="button">Обучение</button><button id="landing-history" class="text-button" type="button">История матчей</button><button id="offline-button" class="text-button" type="button">Офлайн-игра</button><button id="support-button" class="text-button" type="button">Поддержать проект</button></div>
       </form>
     </section>
     <section id="room" hidden>

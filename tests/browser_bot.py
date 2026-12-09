@@ -46,7 +46,7 @@ def run(channel, language, difficulty="normal", faction="burgundy"):
 
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=channel)
-                context = browser.new_context(locale="ru-RU", viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
+                context = browser.new_context(service_workers="block", locale="ru-RU", viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
                 page = context.new_page()
                 page.add_init_script("localStorage.setItem('frontiers.sound',JSON.stringify({enabled:false,volume:0,musicVolume:0}))")
                 errors, online_requests, web_sockets = [], [], []

@@ -288,7 +288,7 @@ def render_page(language, page, origin, google="", yandex=""):
         title = {"about": "Об игре", "rules": "Правила", "guide": "Руководство новичку"}[page]
         markup = ('<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
                   '<meta name="theme-color" content="#241719"><link rel="icon" href="/static/images/common/favicon.svg" type="image/svg+xml">'
-                  + head + control_data + '<link rel="stylesheet" href="/static/public.css"><script src="/static/sound.js" defer></script><script src="/static/public-navigation.js" defer></script></head><body class="public-page">'
+                  + head + control_data + '<link rel="stylesheet" href="/static/public.css"><script src="/static/sound.js" defer></script><script src="/static/public-navigation.js" defer></script><script src="/static/offline.js" defer></script></head><body class="public-page">'
                   f'<header class="public-header"><a class="public-brand" href="{page_path(language)}">FRONTIERS</a>'
                   + controls + '</header>'
                   '<main class="public-content">' + nav + f'<h1>{title}</h1>' + PAGES[page][2] + nav + '</main>'

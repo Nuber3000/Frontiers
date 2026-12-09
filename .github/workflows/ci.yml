@@ -36,6 +36,16 @@ jobs:
       - name: Run tests
         run: uv run --locked --extra test python -X utf8 -m unittest discover -s tests -v
 
+      - name: Install browser test dependencies
+        run: |
+          uv sync --locked --extra test --extra browser
+          uv run --locked --extra test --extra browser playwright install --with-deps chromium
+
+      - name: Check offline game and persistent deck synchronization
+        run: |
+          uv run --locked --extra test --extra browser python -X utf8 tests/browser_offline.py --browser chromium
+          uv run --locked --extra test --extra browser python -X utf8 tests/browser_deck_sync.py --browser chromium
+
       - name: Build Docker image
         run: docker build -t frontiers:ci .
 

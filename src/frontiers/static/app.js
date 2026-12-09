@@ -248,6 +248,7 @@
       } catch (error) { toast(error.message); } finally { save.disabled = false; }
     });
     content.append(form);
+    if (window.FrontiersAccounts.user) content.append(node("p", "deck-sync-status muted small", window.FrontiersAccounts.syncLabel()));
     const items = profile.decks().filter(saved => saved.faction === factionKey());
     if (!items.length) content.append(node("p", "muted", t("Для выбранной фракции сохранённых колод пока нет.")));
     for (const saved of items) {
@@ -1782,8 +1783,14 @@
     $("tutorial-offer-start").disabled = $("tutorial-button").disabled = $("create-room").disabled = $("join-room").disabled = $("play-bot").disabled = disabled || !!matchSearch;
     $("player-name").disabled = !!matchSearch;
     $("find-match").disabled = disabled || !!matchSearch?.cancelling;
+    if (!navigator.onLine) {
+      $("find-match").disabled = $("create-room").disabled = $("join-room").disabled = true;
+      $("play-bot").disabled ||= !window.FrontiersOffline.ready;
+      $("tutorial-button").disabled ||= !window.FrontiersOffline.ready;
+    }
   }
 
+  window.addEventListener("frontiers:offline-state", () => { if (!navigator.onLine && matchSearch) closeMatchSearch(); disableEntry(busy || !profile); });
   function renderMatchSearch() {
     $("find-match").textContent = t(matchSearch ? "Отменить поиск" : "Найти соперника");
     const message = $("matchmaking-status");
@@ -1908,6 +1915,7 @@
   }
 
   async function enterRoom(join, local = false) {
+    if (!local && !navigator.onLine) return toast(t("Для сетевой игры нужен интернет."));
     if (busy || matchSearch || !$("entry-form").reportValidity()) return;
     const name = $("player-name").value.normalize("NFC").trim();
     if (name.length > 32 || /[<>\\\p{C}]/u.test(name)) { toast(t("Проверьте введённые данные.")); return; }
@@ -1990,6 +1998,7 @@
     requestEntry(startMatchSearch);
   });
   function startMatchSearch() {
+    if (!navigator.onLine) return toast(t("Для сетевой игры нужен интернет."));
     if (busy || state || !$("entry-form").reportValidity()) return;
     const name = $("player-name").value.normalize("NFC").trim();
     if (name.length > 32 || /[<>\\\p{C}]/u.test(name)) { toast(t("Проверьте введённые данные.")); return; }
@@ -1998,6 +2007,9 @@
     renderMatchSearch();
     pollMatchSearch(matchSearch, {name});
   }
+  window.addEventListener("frontiers:decks-updated", () => {
+    if (state && !state.game && !busy) renderLobby();
+  });
   function refreshLanguage() {
     window.FrontiersAccounts.localize();
     window.FrontiersRoomCounter.localize();
@@ -2242,7 +2254,8 @@
         catch (error) { toast(t(error.message)); return; }
         if (!$("player-name").value) $("player-name").value = identity.name;
       }
-      await api("/api/session");
+      await window.FrontiersOffline.init(showInfo, toast);
+      if (navigator.onLine) { try { await api("/api/session", undefined, AbortSignal.timeout(4000)); } catch (error) { if (error.status) throw error; } }
       catalogSource = await api("/api/catalog");
       profile = await window.FrontiersAccounts.attach(new window.FrontiersProfile(catalogSource), api, showInfo, toast, catalogSource);
       await window.FrontiersAccounts.importLink(profile);
@@ -2252,7 +2265,7 @@
       $("tutorial-button").disabled = false;
       disableEntry(false);
       const code = (invite || readStorage("frontiers.room") || "").toUpperCase();
-      if (code) {
+      if (code && navigator.onLine) {
         try { const saved = await api(`/api/rooms/${encodeURIComponent(code)}`); receive(saved); connect(saved.code); }
         catch (error) { if (error.status !== 403) toast(error.message); }
       }

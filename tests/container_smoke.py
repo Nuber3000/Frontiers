@@ -46,7 +46,7 @@ server = start_server()
 try:
     with urllib.request.urlopen(base + "/api/catalog") as response:
         catalog = json.load(response)
-    for path, mime in [("/", "text/html"), ("/static/app.webmanifest", "manifest+json"), ("/static/images/common/app-icon.png", "image/png"), ("/static/local-profile.js", "javascript"),
+    for path, mime in [("/", "text/html"), ("/service-worker.js", "javascript"), ("/static/deck-sync.js", "javascript"), ("/api/offline-package", "application/json"), ("/static/app.webmanifest", "manifest+json"), ("/static/images/common/app-icon.png", "image/png"), ("/static/local-profile.js", "javascript"),
                        ("/static/images/common/scorch.webp", "image/webp"), ("/static/images/skone/valknut.svg", "image/svg+xml"),
                        ("/static/audio/sound-victory.ogg", "audio/ogg")]:
         with urllib.request.urlopen(base + path) as response:

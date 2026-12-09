@@ -6,7 +6,7 @@
   function render() {
     counter.textContent = window.FrontiersI18n.t("Комнат в сети: {0}", count ?? "—");
   }
-  function active() { return !landing.hidden && document.visibilityState === "visible"; }
+  function active() { return navigator.onLine && !landing.hidden && document.visibilityState === "visible"; }
   async function refresh() {
     timer = null;
     if (!active() || pending) return;
@@ -39,6 +39,8 @@
     pending?.abort(); pending = null; clearTimeout(timer); timer = null;
   });
   window.addEventListener("pageshow", sync);
+  window.addEventListener("offline", () => { count = null; render(); sync(); });
+  window.addEventListener("online", sync);
   window.FrontiersRoomCounter = {localize: render};
   render(); sync();
 })();
