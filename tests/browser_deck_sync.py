@@ -13,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from frontiers.app import create_app
 
-PASSWORD = "long synchronized deck test password !"
+PASSWORD = "Deck-sync-123!"
 
 
 def run(channel, output):
@@ -74,9 +74,11 @@ def run(channel, output):
 
             def sign_in(page, register):
                 page.goto(origin + "/ru/")
-                page.locator("#account-button").click()
+                page.locator("#account-register" if register else "#account-button").click()
                 page.locator("#account-username").fill("sync_alpha")
                 page.locator("#account-password").fill(PASSWORD)
+                if register:
+                    page.locator("#account-confirm-password").fill(PASSWORD)
                 with page.expect_navigation():
                     page.locator("#info-dialog").get_by_role(
                         "button",

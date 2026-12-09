@@ -37,7 +37,7 @@ def label(value, maximum=40):
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
-    password: str = Field(min_length=15, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
 
     @field_validator("password")
     @classmethod
@@ -47,10 +47,15 @@ class Credentials(BaseModel):
         return value
 
 
+class Registration(Credentials):
+    # New passwords follow the current policy; existing hashes remain usable.
+    password: str = Field(min_length=8, max_length=20)
+
+
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    current_password: str = Field(min_length=15, max_length=128)
-    new_password: str = Field(min_length=15, max_length=128)
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=8, max_length=20)
 
     @field_validator("current_password", "new_password")
     @classmethod
@@ -477,7 +482,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
         return {"user": user}
 
     @app.post("/api/account/register", status_code=201)
-    async def register(body: Credentials, request: Request, response: Response):
+    async def register(body: Registration, request: Request, response: Response):
         return await authenticate(body, request, response, True)
 
     @app.post("/api/account/login")

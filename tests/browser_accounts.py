@@ -59,11 +59,13 @@ def run(channel, output):
 
                 def account(page, name, register=True):
                     page.goto(url + "/ru/")
-                    page.locator("#account-button").click()
+                    page.locator("#account-register" if register else "#account-button").click()
                     page.locator("#account-username").fill(name)
                     page.locator("#account-password").fill(
-                        "long passphrase ' <html> ! 123456"
+                        "Safe ' <html> !123"
                     )
+                    if register:
+                        page.locator("#account-confirm-password").fill("Safe ' <html> !123")
                     with page.expect_navigation():
                         page.locator("#info-dialog").get_by_role(
                             "button",
@@ -118,6 +120,8 @@ def run(channel, output):
                         "heading", name="Стража O’Brien", exact=True
                     ).wait_for()
                     assert other.locator(".saved-deck-item").count() == 1
+                    other.locator("#close-info").click()
+                    other.locator("#leave-view").click()
                     other.goto(url + "/en/")
                     other.set_viewport_size({"width": 390, "height": 844})
                     other.locator("#account-button").click()

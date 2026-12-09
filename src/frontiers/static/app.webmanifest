@@ -5,20 +5,26 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#171314",
+  "background_color": "#000000",
   "theme_color": "#241719",
   "icons": [
     {
-      "src": "/static/images/common/app-icon.png",
+      "src": "/static/images/common/app-icon-black.png",
       "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/images/common/favicon.svg",
+      "src": "/static/images/common/app-icon-black.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/static/images/common/app-icon-maskable.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

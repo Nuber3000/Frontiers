@@ -3,9 +3,16 @@
 .account-dialog > button { margin: .35rem .5rem .35rem 0; }
 .account-form { display: grid; gap: .7rem; }
 .account-form button { width: 100%; }
-#account-button { font-size: .9rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media(max-width:600px) { #account-button { max-width: 7rem; } }
+#account-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 .offline-dialog progress { width: 100%; accent-color: #c5a25e; }
 .offline-dialog button { margin: 12px 0; }
 .offline-dialog { max-width: 40rem; }
+
+.account-banner { border-block: 1px solid #755b32; padding: .85rem 0; margin: .4rem 0 1.1rem; }
+.account-banner p { margin: 0 0 .5rem; font-size: .9rem; color: #c6bca5; line-height: 1.5; }
+.account-banner-actions { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
+.account-banner-actions .text-button { padding: .25rem 0; border: 0; border-radius: 0; font: inherit; font-size: .9rem; text-align: left; color: #dfbd76; background: none; }
+.account-banner-actions .text-button:hover { color: #ffe2a5; text-decoration: underline; }
+.account-banner-actions #account-guest { color: #b6aa96; }
+.account-form-error { color: #f2a9a0; margin: 0; }

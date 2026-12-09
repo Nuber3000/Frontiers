@@ -2,6 +2,7 @@
 window.FrontiersAccounts = (() => {
   let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
+  let guestChosen = false;
   const en = () => document.documentElement.lang === "en";
   const tr = (ru, english) => en() ? english : ru;
   function el(tag, text, className = "") {
@@ -36,8 +37,7 @@ window.FrontiersAccounts = (() => {
         user = current; await window.FrontiersDeckSync.remember(user);
       } catch (error) { if (error.status && error.status < 500) throw error; }
     }
-    const button = document.getElementById("account-button");
-    if (button) button.textContent = user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in");
+    renderBanner();
   }
   function syncLabel() {
     if (!user || !syncStore) return "";
@@ -51,56 +51,98 @@ window.FrontiersAccounts = (() => {
   window.addEventListener("frontiers:decks-updated", () => {
     for (const element of document.querySelectorAll(".deck-sync-status")) element.textContent = syncLabel();
   });
+  function renderBanner() {
+    const banner = document.getElementById("account-banner");
+    if (!banner) return;
+    banner.replaceChildren(); banner.setAttribute("aria-label", tr("Аккаунт", "Account"));
+    const description = el("p", user
+      ? tr("Колоды в аккаунте · Рейтинг", "Account decks · Rating")
+      : guestChosen ? tr("Вы играете без аккаунта. Колоды сохраняются на этом устройстве.", "You are playing as a guest. Decks are saved on this device.")
+      : tr("Войдите или создайте аккаунт, чтобы сохранять колоды и играть на рейтинг.", "Sign in or create an account to save decks and play for rating."));
+    const actions = el("div", "", "account-banner-actions");
+    const login = action(user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in"), show, "text-button");
+    login.id = "account-button"; login.disabled = !user && !navigator.onLine;
+    actions.append(login);
+    if (!user) {
+      const register = action(tr("Создать аккаунт", "Create account"), () => authForm("register"), "text-button");
+      register.id = "account-register"; register.disabled = !navigator.onLine;
+      const guest = action(tr("Играть без аккаунта", "Play as guest"), () => {
+        guestChosen = true; renderBanner(); document.getElementById("player-name").focus();
+      }, "text-button"); guest.id = "account-guest";
+      actions.append(register, guest);
+    }
+    banner.append(description, actions);
+  }
+  function authForm(mode) {
+    const registering = mode === "register";
+    const section = el("section", "", "profile-dialog account-dialog"), form = el("form", "", "account-form");
+    section.dataset.authMode = mode; form.id = "account-" + mode + "-form";
+    section.append(el("h2", registering ? tr("Создать аккаунт", "Create account") : tr("Вход в аккаунт", "Sign in")));
+    const username = el("input", ""), password = el("input", ""), confirmation = el("input", "");
+    username.id = "account-username"; username.name = "username"; username.autocomplete = "username";
+    username.minLength = 3; username.maxLength = 24; username.pattern = "[A-Za-z0-9_]+"; username.required = true;
+    password.id = "account-password"; password.name = "password"; password.type = "password";
+    password.autocomplete = registering ? "new-password" : "current-password";
+    password.minLength = 8; password.maxLength = registering ? 20 : 128; password.required = true;
+    const fields = [[username, tr("Логин: 3–24 латинских буквы, цифры или _", "Username: 3–24 letters, numbers or _")],
+      [password, registering ? tr("Пароль: 8–20 символов", "Password: 8–20 characters") : tr("Пароль", "Password")]];
+    if (registering) {
+      confirmation.id = "account-confirm-password"; confirmation.name = "password-confirmation"; confirmation.type = "password";
+      confirmation.autocomplete = "new-password"; confirmation.minLength = 8; confirmation.maxLength = 20; confirmation.required = true;
+      fields.push([confirmation, tr("Повторите пароль", "Confirm password")]);
+      const match = () => confirmation.setCustomValidity(confirmation.value && confirmation.value !== password.value ? tr("Пароли не совпадают.", "Passwords do not match.") : "");
+      password.addEventListener("input", match); confirmation.addEventListener("input", match);
+    }
+    for (const [input, text] of fields) { const title = el("label", text); title.htmlFor = input.id; form.append(title, input); }
+    const error = el("p", "", "account-form-error"); error.setAttribute("role", "alert"); error.hidden = true;
+    const submit = el("button", registering ? tr("Создать аккаунт", "Create account") : tr("Войти", "Sign in"), "primary");
+    submit.type = "submit"; submit.disabled = !navigator.onLine;
+    const availability = () => { if (!form.getAttribute("aria-busy")) submit.disabled = !navigator.onLine; };
+    window.addEventListener("online", availability); window.addEventListener("offline", availability);
+    document.getElementById("info-dialog").addEventListener("close", () => {
+      window.removeEventListener("online", availability); window.removeEventListener("offline", availability);
+    }, {once: true});
+    form.append(error, submit);
+    form.addEventListener("submit", async event => {
+      event.preventDefault(); if (!form.reportValidity() || submit.disabled) return;
+      submit.disabled = true; form.setAttribute("aria-busy", "true"); error.hidden = true;
+      try {
+        await call("/api/account/" + mode, {username: username.value, password: password.value});
+        password.value = confirmation.value = ""; location.reload();
+      } catch (failure) { error.textContent = failure.message; error.hidden = false; }
+      finally { form.removeAttribute("aria-busy"); submit.disabled = !navigator.onLine; }
+    });
+    section.append(form, action(registering ? tr("Уже есть аккаунт? Войти", "Already have an account? Sign in") : tr("Нет аккаунта? Создать", "New here? Create an account"), () => authForm(registering ? "login" : "register"), "text-button"));
+    if (registering) section.append(el("p", tr("Сохраните пароль в менеджере паролей. Восстановление по почте пока недоступно.", "Save your password in a password manager. Email recovery is not available yet."), "muted small"));
+    open(section); username.focus();
+  }
   async function show() {
     await refresh();
+    if (!user) { authForm("login"); return; }
     const section = el("section", "", "profile-dialog account-dialog");
     section.append(el("h2", tr("Аккаунт", "Account")));
-    if (user) {
-      section.append(el("h3", user.username), el("p", tr(`Рейтинг: ${user.rating} · Матчей: ${user.games}`, `Rating: ${user.rating} · Matches: ${user.games}`)),
-        el("p", tr("Рейтинг меняется в поиске соперника, когда оба игрока вошли в аккаунты. Комнаты с друзьями и боты не влияют на рейтинг.", "Rating changes in matchmaking when both players are signed in. Private rooms and bots do not affect rating.")),
-        el("p", tr("Колоды сохраняются на этом устройстве и синхронизируются с аккаунтом при подключении. Черновик и история остаются в браузере.", "Decks are saved on this device and sync to your account when connected. Drafts and history stay in this browser.")));
-      section.append(el("p", syncLabel(), "deck-sync-status muted"));
-      const migration = action(tr("Перенести колоды из браузера", "Copy browser decks to account"), async () => {
-        const originals = local.decks(); let count = 0;
-        for (const deck of originals) {
-          if (syncStore.decks().some(other => JSON.stringify(payload(other.name, other)) === JSON.stringify(payload(deck.name, deck)))) continue;
-          await save(deck.name, deck); count++;
-        }
-        notify(tr(`Перенесено колод: ${count}.`, `Decks copied: ${count}.`));
-      });
-      const change = action(tr("Изменить пароль", "Change password"), () => passwordForm());
-      section.append(migration, change, action(tr("Выйти", "Sign out"), async () => { await call("/api/account/logout", {}); await window.FrontiersDeckSync.forget(); location.reload(); }));
-    } else {
-      section.append(el("p", tr("Войдите, чтобы хранить колоды на сервере, делиться ими и играть на рейтинг. Без входа можно играть как гость.", "Sign in to save decks online, share them and play for rating. You can also play as a guest.")));
-      const form = el("form", "", "account-form");
-      const username = el("input", ""), password = el("input", "");
-      username.id = "account-username"; username.name = "username"; username.autocomplete = "username"; username.minLength = 3; username.maxLength = 24; username.pattern = "[A-Za-z0-9_]+"; username.required = true;
-      password.id = "account-password"; password.name = "password"; password.type = "password"; password.autocomplete = "current-password"; password.minLength = 15; password.maxLength = 128; password.required = true;
-      for (const [input, text] of [[username, tr("Логин: 3–24 латинских буквы, цифры или _", "Username: 3–24 letters, numbers or _")], [password, tr("Пароль: 15–128 символов", "Password: 15–128 characters")]]) {
-        const title = el("label", text); title.htmlFor = input.id; form.append(title, input);
+    section.append(el("h3", user.username), el("p", tr(`Рейтинг: ${user.rating} · Матчей: ${user.games}`, `Rating: ${user.rating} · Matches: ${user.games}`)),
+      el("p", tr("Рейтинг меняется в поиске соперника, когда оба игрока вошли в аккаунты. Комнаты с друзьями и боты не влияют на рейтинг.", "Rating changes in matchmaking when both players are signed in. Private rooms and bots do not affect rating.")),
+      el("p", tr("Колоды сохраняются на этом устройстве и синхронизируются с аккаунтом при подключении. Черновик и история остаются в браузере.", "Decks are saved on this device and sync to your account when connected. Drafts and history stay in this browser.")));
+    section.append(el("p", syncLabel(), "deck-sync-status muted"));
+    const migration = action(tr("Перенести колоды из браузера", "Copy browser decks to account"), async () => {
+      const originals = local.decks(); let count = 0;
+      for (const deck of originals) {
+        if (syncStore.decks().some(other => JSON.stringify(payload(other.name, other)) === JSON.stringify(payload(deck.name, deck)))) continue;
+        await save(deck.name, deck); count++;
       }
-      const login = el("button", tr("Войти", "Sign in"), "primary"), register = el("button", tr("Создать аккаунт", "Create account"));
-      login.disabled = register.disabled = !navigator.onLine;
-      login.type = register.type = "submit"; login.value = "login"; register.value = "register";
-      form.append(login, register);
-      form.addEventListener("submit", async event => {
-        event.preventDefault(); if (!form.reportValidity()) return;
-        login.disabled = register.disabled = true;
-        try {
-          const mode = event.submitter?.value === "register" ? "register" : "login";
-          await call("/api/account/" + mode, {username: username.value, password: password.value}); password.value = ""; location.reload();
-        } catch (error) { notify(error.message); } finally { login.disabled = register.disabled = false; }
-      });
-      section.append(form, el("p", tr("Сохраните пароль в менеджере паролей. Восстановление по почте пока недоступно.", "Save your password in a password manager. Email recovery is not available yet."), "muted small"));
-    }
+      notify(tr(`Перенесено колод: ${count}.`, `Decks copied: ${count}.`));
+    });
+    const change = action(tr("Изменить пароль", "Change password"), () => passwordForm());
+    section.append(migration, change, action(tr("Выйти", "Sign out"), async () => { await call("/api/account/logout", {}); await window.FrontiersDeckSync.forget(); location.reload(); }));
     open(section);
   }
   function passwordForm() {
     const section = el("section", "", "profile-dialog account-dialog"), form = el("form", "", "account-form");
     section.append(el("h2", tr("Изменить пароль", "Change password")));
     const inputs = ["current-password", "new-password"].map((name, i) => {
-      const title = el("label", i ? tr("Новый пароль (15–128 символов)", "New password (15–128 characters)") : tr("Текущий пароль", "Current password"));
-      const input = el("input", ""); input.id = "account-" + name; title.htmlFor = input.id; input.type = "password"; input.autocomplete = name; input.minLength = 15; input.maxLength = 128; input.required = true; form.append(title, input); return input;
+      const title = el("label", i ? tr("Новый пароль (8–20 символов)", "New password (8–20 characters)") : tr("Текущий пароль", "Current password"));
+      const input = el("input", ""); input.id = "account-" + name; title.htmlFor = input.id; input.type = "password"; input.autocomplete = name; input.minLength = 8; input.maxLength = i ? 20 : 128; input.required = true; form.append(title, input); return input;
     });
     const submit = el("button", tr("Сохранить", "Save"), "primary"); submit.type = "submit"; form.append(submit);
     form.addEventListener("submit", async event => {
@@ -148,10 +190,7 @@ window.FrontiersAccounts = (() => {
   }
   return {
     get user() { return user; }, show, share, importLink,
-    localize() {
-      const button = document.getElementById("account-button");
-      if (button) button.textContent = user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in");
-    },
+    localize: renderBanner,
     syncLabel,
     async attach(profile, api, showInfo, toast, source) {
       catalog = source;
@@ -164,8 +203,8 @@ window.FrontiersAccounts = (() => {
         if (error.status && error.status < 500) throw error;
         user = await window.FrontiersDeckSync.cachedUser();
       }
-      const button = action(user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in"), show); button.id = "account-button";
-      document.getElementById("display-controls").prepend(button);
+      renderBanner();
+      window.addEventListener("online", renderBanner); window.addEventListener("offline", renderBanner);
       if (!user) return profile;
       syncStore = await window.FrontiersDeckSync.create(user, call, local.validateDeck, notify);
       if (navigator.onLine) {

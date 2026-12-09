@@ -14,7 +14,7 @@ from frontiers.catalog import STARTER_DECK
 from frontiers.matchmaking import Matchmaking
 from frontiers.rooms import RoomError, RoomStore
 
-PASSWORD = "correct horse battery staple !'\\<🌍>"
+PASSWORD = "safe '\\<🌍> pass!"
 DECK = {
     "name": "O'Brien",
     "leader": "sun",
@@ -74,6 +74,58 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/account/decks").json()["decks"][0]["name"],
             DECK["name"],
+        )
+
+    def test_new_password_boundaries(self):
+        self.app.state.abuse.limits["auth"] = (30, 30)
+        for size in (7, 21):
+            password = "x" * size
+            response = self.client.post(
+                "/api/account/register",
+                json={"username": "boundary", "password": password},
+            )
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn(password, response.text)
+        for size in (8, 20):
+            password = "x" * size
+            name = "boundary_" + str(size)
+            response = self.client.post(
+                "/api/account/register", json={"username": name, "password": password}
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+            self.client.post("/api/account/logout")
+            self.assertEqual(
+                self.client.post(
+                    "/api/account/login", json={"username": name, "password": password}
+                ).status_code,
+                200,
+            )
+
+    def test_legacy_password_login_and_new_password_policy(self):
+        self.app.state.abuse.limits["auth"] = (30, 30)
+        legacy = "an existing password longer than twenty characters"
+        self.app.state.accounts.authenticate("legacy", legacy, True)
+        response = self.client.post(
+            "/api/account/login", json={"username": "legacy", "password": legacy}
+        )
+        self.assertEqual(response.status_code, 200)
+        for size in (7, 21):
+            response = self.client.post(
+                "/api/account/password",
+                json={"current_password": legacy, "new_password": "n" * size},
+            )
+            self.assertEqual(response.status_code, 422)
+        response = self.client.post(
+            "/api/account/password",
+            json={"current_password": legacy, "new_password": "Newpass8"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                "/api/account/login",
+                json={"username": "legacy", "password": "Newpass8"},
+            ).status_code,
+            200,
         )
 
     def test_owner_checks_and_immutable_share(self):
@@ -138,7 +190,7 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(
             self.client.post(
                 "/api/account/password",
-                json={"current_password": "short", "new_password": PASSWORD},
+                json={"current_password": PASSWORD, "new_password": "short"},
             ).status_code,
             422,
         )

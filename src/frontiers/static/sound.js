@@ -5,6 +5,7 @@ window.FrontiersAudio = (() => {
   const outputGain = .35 * 1.3 * 2;
   const musicGain = .25;
   let enabled = true, volume = .25, context = null, master = null, noiseBuffer = null;
+  let musicSource = null, musicBus = null;
   let musicEnabled = true, musicVolume = .2, music = null, musicUnlocked = false, musicStarting = false;
   let fireBuffer = null, fireLoading = null, fireLevel = 0, nextFireAttempt = 0;
   let lastMatch = null, lastVersion = -1, resultPending = null;
@@ -21,20 +22,42 @@ window.FrontiersAudio = (() => {
     if (Number.isFinite(saved?.musicVolume)) musicVolume = Math.max(0, Math.min(1, saved.musicVolume));
   } catch {}
 
-  function syncMusic() {
-    if (!musicUnlocked || !musicEnabled || !musicVolume || document.hidden) { music?.pause(); return; }
-    if (!music) {
-      // Stream long music instead of decoding the entire track into an AudioBuffer.
-      music = new Audio("/static/audio/music-background.ogg");
-      music.preload = "none";
-      music.loop = true;
+  function ensureContext() {
+    if (!context) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return false;
+      context = new Audio();
+      master = context.createGain();
+      master.gain.value = enabled ? volume * outputGain : 0;
+      master.connect(context.destination);
     }
-    music.volume = musicVolume * musicGain;
-    if (!music.paused || musicStarting) return;
-    musicStarting = true;
-    music.play().then(() => {
-      if (!musicEnabled || !musicVolume || document.hidden) music.pause();
-    }).catch(() => {}).finally(() => { musicStarting = false; });
+    if (context.state === "suspended" || context.state === "interrupted") context.resume().catch(() => {});
+    return true;
+  }
+  function syncMusic() {
+    if (musicBus) musicBus.gain.setTargetAtTime(musicEnabled ? musicVolume * musicGain : 0, context.currentTime, .015);
+    if (!musicUnlocked || !musicEnabled || !musicVolume || document.hidden) { music?.pause(); return; }
+    try {
+      if (!ensureContext()) return;
+      if (!music) {
+        // Keep streaming the long track, but use Web Audio for volume on iOS.
+        music = new Audio("/static/audio/music-background.ogg");
+        music.preload = "none"; music.loop = true;
+      }
+      if (!musicSource) {
+        musicBus = context.createGain();
+        musicBus.gain.value = musicVolume * musicGain;
+        musicSource = context.createMediaElementSource(music);
+        musicSource.connect(musicBus); musicBus.connect(context.destination);
+      }
+      // HTMLMediaElement.volume is read-only on iOS; the independent bus owns volume.
+      music.volume = 1;
+      if (!music.paused || musicStarting) return;
+      musicStarting = true;
+      music.play().then(() => {
+        if (!musicEnabled || !musicVolume || document.hidden) music.pause();
+      }).catch(() => {}).finally(() => { musicStarting = false; });
+    } catch { music?.pause(); } // An unavailable audio output must not block the game.
   }
 
   function stop() {
@@ -48,15 +71,7 @@ window.FrontiersAudio = (() => {
     syncMusic();
     if (!enabled || !volume || document.hidden) return;
     try {
-      if (!context) {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        if (!Audio) return;
-        context = new Audio();
-        master = context.createGain();
-        master.gain.value = volume * outputGain;
-        master.connect(context.destination);
-      }
-      if (context.state === "suspended") context.resume().catch(() => {});
+      if (!ensureContext()) return;
       prepareFire();
       for (const kind of recordings.keys()) prepareRecording(kind);
     } catch {} // Sound support must never prevent a game from starting.
