@@ -13,7 +13,7 @@ DECK = {
     "leader": "sun",
     "cards": list(STARTER_DECK),
 }
-PASSWORD = "a long offline test passphrase !"
+PASSWORD = "Offline-sync-123!"
 
 
 class DeckSyncTests(unittest.TestCase):

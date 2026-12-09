@@ -20,7 +20,7 @@ assert not Path("/app/src").exists(), "Runtime contains a second source copy"
 assert shutil.which("uv") is None, "Build tooling leaked into runtime"
 webp_count = len(list(STATIC.rglob("*.webp")))
 assert (STATIC / "images/skone/ting.webp").is_file()
-assert list(STATIC.rglob("*.png")) == [STATIC / "images/common/app-icon.png"]
+assert set(STATIC.rglob("*.png")) == {STATIC / "images/common/app-icon.png", STATIC / "images/common/app-icon-black.png", STATIC / "images/common/app-icon-maskable.png"}
 assert len(list((STATIC / "audio").glob("*.ogg"))) == 14
 assert not list((STATIC / "audio").glob("*.mp3"))
 
@@ -46,7 +46,7 @@ server = start_server()
 try:
     with urllib.request.urlopen(base + "/api/catalog") as response:
         catalog = json.load(response)
-    for path, mime in [("/", "text/html"), ("/service-worker.js", "javascript"), ("/static/deck-sync.js", "javascript"), ("/api/offline-package", "application/json"), ("/static/app.webmanifest", "manifest+json"), ("/static/images/common/app-icon.png", "image/png"), ("/static/local-profile.js", "javascript"),
+    for path, mime in [("/", "text/html"), ("/service-worker.js", "javascript"), ("/static/deck-sync.js", "javascript"), ("/api/offline-package", "application/json"), ("/static/app.webmanifest", "manifest+json"), ("/static/images/common/app-icon-black.png", "image/png"), ("/static/local-profile.js", "javascript"),
                        ("/static/images/common/scorch.webp", "image/webp"), ("/static/images/skone/valknut.svg", "image/svg+xml"),
                        ("/static/audio/sound-victory.ogg", "audio/ogg")]:
         with urllib.request.urlopen(base + path) as response:
@@ -68,7 +68,7 @@ try:
         room = post(client, f"/api/rooms/{code}/ready", {"leader": room["my_leader"], "deck": room["my_deck"], "ready": True})
     assert room["game"]["phase"] == "mulligan"
     username = "smoke_" + secrets.token_hex(4)
-    account = post(clients[0], "/api/account/register", {"username": username, "password": secrets.token_urlsafe(24)})["user"]
+    account = post(clients[0], "/api/account/register", {"username": username, "password": secrets.token_urlsafe(15)})["user"]
     payload = {"name": "Runtime persistence", "faction": "burgundy", "leader": "sun", "cards": room["my_deck"]}
     saved = post(clients[0], "/api/account/decks", payload)
     shared = post(clients[0], "/api/account/decks/" + saved["id"] + "/share", {})

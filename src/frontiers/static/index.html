@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#241719">
   <link rel="icon" href="/static/images/common/favicon.svg" type="image/svg+xml" sizes="any">
   <link rel="manifest" href="/static/app.webmanifest">
-  <link rel="apple-touch-icon" href="/static/images/common/app-icon.png" sizes="1024x1024">
+  <link rel="apple-touch-icon" href="/static/images/common/app-icon-black.png" sizes="1024x1024">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Frontiers">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -65,6 +65,7 @@
       <form id="entry-form" class="entry-panel panel" novalidate>
         <h2>Начать игру</h2>
         <span id="online-rooms" class="landing-room-count" role="status">Комнат в сети: —</span>
+        <section id="account-banner" class="account-banner" aria-label="Аккаунт"></section>
         <label for="player-name">Ваше имя</label>
         <input id="player-name" name="name" maxlength="32" required autocomplete="nickname" placeholder="Имя">
         <button id="find-match" class="primary wide" type="button" disabled>Найти соперника</button>

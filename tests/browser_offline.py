@@ -202,11 +202,12 @@ def run(channel, output):
                 page.locator("#result-continue").click()
                 context.set_offline(False)
                 page.goto(origin + "/ru/")
-                page.locator("#account-button").click()
+                page.locator("#account-register").click()
                 page.locator("#account-username").fill("offline_account")
                 page.locator("#account-password").fill(
-                    "persistent offline account passphrase !"
+                    "Offline-account-123!"
                 )
+                page.locator("#account-confirm-password").fill("Offline-account-123!")
                 with page.expect_navigation():
                     page.locator("#info-dialog").get_by_role(
                         "button", name="Создать аккаунт", exact=True
