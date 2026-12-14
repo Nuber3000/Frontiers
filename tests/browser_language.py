@@ -11,6 +11,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from frontiers.app import create_app
+from browser_guest import GUEST_ON_ENTRY
 
 
 def run(output):
@@ -55,6 +56,7 @@ def run(output):
                 for index, case in enumerate(cases):
                     context = browser.new_context(locale=case["locale"], viewport={"width":1366,"height":768})
                     page = context.new_page()
+                    page.add_init_script(GUEST_ON_ENTRY)
                     if "languages" in case:
                         context.add_init_script("Object.defineProperty(navigator, 'languages', {get: () => " + json.dumps(case["languages"]) + "})")
                     if case.get("missing_language"):

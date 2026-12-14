@@ -9,6 +9,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 from frontiers.app import create_app
 from test_engine import fixture, put
+from browser_guest import GUEST_ON_ENTRY
 
 
 def run(output):
@@ -33,6 +34,7 @@ def run(output):
             with sync_playwright() as p:
                 browser = p.chromium.launch(channel="msedge")
                 page = browser.new_page(locale="ru-RU", viewport={"width":1366,"height":900})
+                page.add_init_script(GUEST_ON_ENTRY)
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 code = page.request.post(url + "/api/rooms", data={"name":"Review"}).json()["code"]

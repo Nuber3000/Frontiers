@@ -13,6 +13,7 @@ import uvicorn
 from frontiers.app import create_app
 from test_telegram import TOKEN, launch
 from browser_smoke import snapshot
+from browser_guest import GUEST_ON_ENTRY
 
 
 def run(channel, output):
@@ -42,6 +43,7 @@ def run(channel, output):
             sdk = "window.Telegram={WebApp:{initData:"+json.dumps(launch())+",ready(){},expand(){}}};"
             tg.route("https://telegram.org/js/telegram-web-app.js*", lambda route: route.fulfill(content_type="text/javascript", body=sdk))
             first, second = tg.new_page(), web.new_page()
+            for guest_surface in (first, second): guest_surface.add_init_script(GUEST_ON_ENTRY)
             for page in (first, second):
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.set_default_timeout(15000)

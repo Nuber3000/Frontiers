@@ -20,6 +20,7 @@ import uvicorn
 from frontiers.app import create_app
 from browser_smoke import click_move, snapshot, wait_version
 from test_engine import fixture, put
+from browser_guest import GUEST_ON_ENTRY
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,7 @@ def run(channel, output):
             contexts = [browser.new_context(locale="ru-RU", viewport={'width': width, 'height': height})
                         for width, height in [(1440, 1000), (1366, 768)]]
             pages = [context.new_page() for context in contexts]
+            for guest_surface in pages: guest_surface.add_init_script(GUEST_ON_ENTRY)
             for page in pages:
                 page.set_default_timeout(12000)
                 page.on('pageerror', lambda error: errors.append(str(error)))

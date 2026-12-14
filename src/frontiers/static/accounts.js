@@ -20,6 +20,11 @@ window.FrontiersAccounts = (() => {
     const bounds = authDialog.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeAuth();
   });
+  function offerOnEntry() {
+    if (user || !navigator.onLine || document.getElementById("landing").hidden
+        || new URLSearchParams(location.search).has("room") || document.querySelector("dialog[open]")) return;
+    authForm("login");
+  }
   const en = () => document.documentElement.lang === "en";
   const tr = (ru, english) => en() ? english : ru;
   function el(tag, text, className = "") {
@@ -198,7 +203,7 @@ window.FrontiersAccounts = (() => {
     url.searchParams.delete("deck"); history.replaceState(null, "", url);
   }
   return {
-    get user() { return user; }, show, share, importLink,
+    get user() { return user; }, show, share, importLink, offerOnEntry,
     localize: renderAccountButton,
     syncLabel,
     async attach(profile, api, showInfo, toast, source) {

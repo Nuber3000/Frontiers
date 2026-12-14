@@ -14,6 +14,7 @@ import uvicorn
 
 from frontiers.app import create_app
 from browser_smoke import assert_lobby_fits, snapshot, wait_version
+from browser_guest import GUEST_ON_ENTRY
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +42,7 @@ def run(channel, output):
             browser = p.chromium.launch(headless=True, channel=channel)
             contexts = [browser.new_context(locale="ru-RU", viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce') for _ in range(2)]
             pages = [ctx.new_page() for ctx in contexts]
+            for guest_surface in pages: guest_surface.add_init_script(GUEST_ON_ENTRY)
             for page in pages:
                 page.set_default_timeout(15000)
                 page.on('pageerror', lambda error: errors.append(str(error)))

@@ -12,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from frontiers.app import create_app
 from frontiers.tutorial import LESSONS
+from browser_guest import GUEST_ON_ENTRY
 
 
 def complete_deck_tour(page, output, language, mobile=False):
@@ -109,6 +110,7 @@ def run(output):
                 browser = playwright.chromium.launch(channel="msedge")
                 context = browser.new_context(locale="ru-RU", viewport={"width":1366,"height":768})
                 page = context.new_page()
+                page.add_init_script(GUEST_ON_ENTRY)
                 errors, commands, sockets = [], [], []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("request", lambda request: commands.append(request.url) if

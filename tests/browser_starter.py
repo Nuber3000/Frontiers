@@ -14,6 +14,7 @@ from frontiers.app import create_app
 from frontiers.catalog import STARTER_DECK
 from frontiers.ellifarn import ELLIFARN_DECK
 from frontiers.engine import Game
+from browser_guest import GUEST_ON_ENTRY
 
 
 def run(output):
@@ -46,6 +47,7 @@ def run(output):
                 browser = p.chromium.launch(channel="msedge")
                 pages = [browser.new_page(locale=locale, viewport={"width":1366,"height":900})
                          for locale in ("ru-RU", "en-US")]
+                for guest_surface in pages: guest_surface.add_init_script(GUEST_ON_ENTRY)
                 errors = []
                 for page in pages:
                     page.on("pageerror", lambda error: errors.append(str(error)))

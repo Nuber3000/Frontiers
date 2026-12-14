@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import uvicorn
+from browser_guest import GUEST_ON_ENTRY
 from fastapi.responses import Response
 from playwright.sync_api import expect, sync_playwright
 
@@ -105,6 +106,7 @@ def run(channel, output):
                 if channel != "chromium":
                     options["channel"] = channel
                 context = p.chromium.launch_persistent_context(profile, **options)
+                context.add_init_script(GUEST_ON_ENTRY)
 
                 def watch(page):
                     page.on("pageerror", lambda error: errors.append(str(error)))
