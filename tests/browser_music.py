@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 import uvicorn
 
 from frontiers.app import create_app
+from browser_guest import GUEST_SESSION
 
 
 def run():
@@ -36,6 +37,7 @@ def run():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge")
                 page = browser.new_page(locale="ru-RU", viewport={"width": 1280, "height": 720})
+                page.add_init_script(GUEST_SESSION)
                 page.add_init_script("""(() => {
                   if (!localStorage.getItem('frontiers.sound'))
                     localStorage.setItem('frontiers.sound', JSON.stringify({enabled:false,volume:.25}));

@@ -134,7 +134,14 @@ def run(channel, output):
                 }, icon
 
                 assert not page.locator("#display-controls #account-button").count()
-                page.locator("#account-guest").click()
+                expect(page.locator("#account-auth-dialog")).to_be_visible()
+                expect(page.locator("#account-login-form")).to_be_visible()
+                expect(page.locator("#info-dialog")).not_to_be_visible()
+                expect(page.locator("#account-username")).to_be_focused()
+                page.locator("#account-auth-dialog").screenshot(
+                    path=str(output / "automatic-login-mobile.png")
+                )
+                page.locator("#account-auth-guest").click()
                 expect(page.locator("#account-banner")).to_contain_text(
                     "Вы играете без аккаунта"
                 )
@@ -142,6 +149,15 @@ def run(channel, output):
                 page.locator("#account-button").click()
                 expect(page.locator("[data-auth-mode=login]")).to_be_visible()
                 assert not page.locator("#account-confirm-password").count()
+                page.locator("#account-password").fill("Clear-me-123")
+                page.keyboard.press("Escape")
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
+                expect(page.locator("#account-password")).to_have_value("")
+                page.reload()
+                expect(page.locator("#play-bot")).to_be_enabled()
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
+                page.locator("#account-button").click()
+                expect(page.locator("#account-auth-dialog")).to_be_visible()
                 page.get_by_role(
                     "button", name="Нет аккаунта? Создать", exact=True
                 ).click()
@@ -160,13 +176,14 @@ def run(channel, output):
                 )
                 assert not registrations
                 page.locator("#account-confirm-password").fill(password)
-                page.locator("#info-dialog").screenshot(
+                page.locator("#account-auth-dialog").screenshot(
                     path=str(output / "register-mobile.png")
                 )
                 with page.expect_navigation():
                     page.locator("#account-register-form button[type=submit]").click()
                 expect(page.locator("#account-button")).to_contain_text("mobile_entry")
                 assert len(registrations) == 1
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
                 page.locator("#account-button").click()
                 with page.expect_navigation():
                     page.get_by_role("button", name="Выйти", exact=True).click()
@@ -188,6 +205,7 @@ def run(channel, output):
                     "() => document.getElementById('connection').classList.contains('online')"
                 )
                 expect(page.locator("#account-banner")).to_be_hidden()
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
                 expect(page.locator("#account-button")).to_be_hidden()
                 page.locator("#sound-button").click()
                 page.wait_for_function("() => musicRMS() > .02")
@@ -236,10 +254,35 @@ def run(channel, output):
                 expect(page.locator("label[for=account-new-password]")).to_have_text(
                     "New password (8–20 characters)"
                 )
+                invited = browser.new_context(locale="ru-RU", service_workers="block")
+                try:
+                    guest_page = invited.new_page()
+                    guest_page.on("pageerror", lambda error: errors.append(str(error)))
+                    guest_page.goto(f"http://127.0.0.1:{port}/ru/?room=ABCD2345")
+                    expect(guest_page.locator("#play-bot")).to_be_enabled()
+                    expect(
+                        guest_page.locator("#account-auth-dialog")
+                    ).not_to_be_visible()
+                    guest_page.goto(f"http://127.0.0.1:{port}/ru/")
+                    expect(guest_page.locator("#account-auth-dialog")).to_be_visible()
+                    guest_page.locator("#account-auth-close").click()
+                    expect(
+                        guest_page.locator("#account-auth-dialog")
+                    ).not_to_be_visible()
+                    guest_page.reload()
+                    expect(guest_page.locator("#play-bot")).to_be_enabled()
+                    expect(
+                        guest_page.locator("#account-auth-dialog")
+                    ).not_to_be_visible()
+                finally:
+                    invited.close()
                 assert not errors, errors
                 print(
                     json.dumps(
                         {
+                            "automatic_login_dialog": "ok",
+                            "invitation_and_close_button": "ok",
+                            "manual_reopen_and_guest_session": "ok",
                             "separate_forms": "ok",
                             "guest_choice": "ok",
                             "password_boundaries": "ok",

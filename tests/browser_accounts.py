@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import uvicorn
+from browser_guest import GUEST_SESSION
 from playwright.sync_api import sync_playwright
 
 from frontiers.app import create_app
@@ -51,7 +52,9 @@ def run(channel, output):
                     )
                     for _ in range(3)
                 ]
+                for guest_surface in contexts: guest_surface.add_init_script(GUEST_SESSION)
                 pages = [context.new_page() for context in contexts]
+                for guest_surface in pages: guest_surface.add_init_script(GUEST_SESSION)
                 for page in pages:
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.on("dialog", lambda dialog: dialog.accept())
@@ -67,7 +70,7 @@ def run(channel, output):
                     if register:
                         page.locator("#account-confirm-password").fill("Safe ' <html> !123")
                     with page.expect_navigation():
-                        page.locator("#info-dialog").get_by_role(
+                        page.locator("#account-auth-dialog").get_by_role(
                             "button",
                             name="Создать аккаунт" if register else "Войти",
                             exact=True,
@@ -110,6 +113,7 @@ def run(channel, output):
                     other.get_by_role(
                         "heading", name="Добавить колоду", exact=True
                     ).wait_for()
+                    assert not other.locator("#account-auth-dialog").is_visible()
                     other.get_by_role(
                         "button", name="Сохранить колоду", exact=True
                     ).click()

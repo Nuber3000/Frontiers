@@ -13,6 +13,7 @@ import uvicorn
 from frontiers.app import create_app
 from test_telegram import TOKEN, launch
 from browser_smoke import snapshot
+from browser_guest import GUEST_SESSION
 
 
 def run(channel, output):
@@ -36,12 +37,15 @@ def run(channel, output):
         with sync_playwright() as p:
             browser = p.chromium.launch(channel=channel, headless=True)
             tg = browser.new_context(locale="ru-RU", viewport={"width": 1440, "height": 1000})
+            tg.add_init_script(GUEST_SESSION)
             web = browser.new_context(locale="ru-RU", viewport={"width": 1440, "height": 1000})
+            web.add_init_script(GUEST_SESSION)
             # The server still validates this fixture; initDataUnsafe is deliberately absent.
             import json
             sdk = "window.Telegram={WebApp:{initData:"+json.dumps(launch())+",ready(){},expand(){}}};"
             tg.route("https://telegram.org/js/telegram-web-app.js*", lambda route: route.fulfill(content_type="text/javascript", body=sdk))
             first, second = tg.new_page(), web.new_page()
+            for guest_surface in (first, second): guest_surface.add_init_script(GUEST_SESSION)
             for page in (first, second):
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.set_default_timeout(15000)
