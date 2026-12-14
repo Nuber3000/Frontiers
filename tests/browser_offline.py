@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import uvicorn
+from browser_guest import GUEST_SESSION
 from fastapi.responses import Response
 from playwright.sync_api import expect, sync_playwright
 
@@ -105,6 +106,7 @@ def run(channel, output):
                 if channel != "chromium":
                     options["channel"] = channel
                 context = p.chromium.launch_persistent_context(profile, **options)
+                context.add_init_script(GUEST_SESSION)
 
                 def watch(page):
                     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -147,6 +149,7 @@ def run(channel, output):
                 page = context.pages[0]
                 page.goto(origin + "/", wait_until="domcontentloaded")
                 expect(page.locator("#find-match")).to_be_disabled()
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
                 expect(page.locator("#create-room")).to_be_disabled()
                 expect(page.locator("#play-bot")).to_be_enabled(timeout=20000)
                 launch_bot(page)
@@ -209,7 +212,7 @@ def run(channel, output):
                 )
                 page.locator("#account-confirm-password").fill("Offline-account-123!")
                 with page.expect_navigation():
-                    page.locator("#info-dialog").get_by_role(
+                    page.locator("#account-auth-dialog").get_by_role(
                         "button", name="Создать аккаунт", exact=True
                     ).click()
                 page.locator("#account-button").filter(

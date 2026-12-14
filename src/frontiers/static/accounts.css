@@ -16,3 +16,9 @@
 .account-banner-actions .text-button:hover { color: #ffe2a5; text-decoration: underline; }
 .account-banner-actions #account-guest { color: #b6aa96; }
 .account-form-error { color: #f2a9a0; margin: 0; }
+
+.account-auth-dialog { width: min(38rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); box-sizing: border-box; padding: 1.5rem; }
+.account-auth-dialog .account-dialog { max-width: 100%; }
+.account-auth-dialog h2 { padding-right: 1.8rem; }
+.account-auth-guest { display: block; }
+@media(max-width:600px) { .account-auth-dialog { padding: 1.1rem; } }

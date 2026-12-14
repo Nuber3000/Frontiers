@@ -2,7 +2,35 @@
 window.FrontiersAccounts = (() => {
   let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
-  let guestChosen = false;
+  const guestPreference = "frontiers.account-guest";
+  let guestChosen = false, authEvents = null, offered = false;
+  try { guestChosen = sessionStorage.getItem(guestPreference) === "1"; } catch {}
+  function chooseGuest() {
+    guestChosen = true;
+    try { sessionStorage.setItem(guestPreference, "1"); } catch {}
+    document.getElementById("account-auth-dialog").close();
+    renderBanner();
+    if (!document.getElementById("landing").hidden) document.getElementById("player-name").focus();
+  }
+  const authDialog = document.getElementById("account-auth-dialog");
+  document.getElementById("account-auth-close").addEventListener("click", chooseGuest);
+  authDialog.addEventListener("cancel", event => { event.preventDefault(); chooseGuest(); });
+  authDialog.addEventListener("close", () => {
+    authEvents?.abort();
+    for (const input of authDialog.querySelectorAll('input[type="password"]')) input.value = "";
+  });
+  authDialog.addEventListener("click", event => {
+    if (event.target !== authDialog) return;
+    const bounds = authDialog.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) chooseGuest();
+  });
+  function offerOnEntry() {
+    if (offered) return;
+    offered = true;
+    if (user || guestChosen || !navigator.onLine || document.getElementById("landing").hidden
+        || new URLSearchParams(location.search).has("room") || document.querySelector("dialog[open]")) return;
+    authForm("login");
+  }
   const en = () => document.documentElement.lang === "en";
   const tr = (ru, english) => en() ? english : ru;
   function el(tag, text, className = "") {
@@ -66,18 +94,19 @@ window.FrontiersAccounts = (() => {
     if (!user) {
       const register = action(tr("Создать аккаунт", "Create account"), () => authForm("register"), "text-button");
       register.id = "account-register"; register.disabled = !navigator.onLine;
-      const guest = action(tr("Играть без аккаунта", "Play as guest"), () => {
-        guestChosen = true; renderBanner(); document.getElementById("player-name").focus();
-      }, "text-button"); guest.id = "account-guest";
+      const guest = action(tr("Играть без аккаунта", "Play as guest"), chooseGuest, "text-button"); guest.id = "account-guest";
       actions.append(register, guest);
     }
     banner.append(description, actions);
   }
   function authForm(mode) {
+    authEvents?.abort(); authEvents = new AbortController();
+    const {signal} = authEvents;
     const registering = mode === "register";
     const section = el("section", "", "profile-dialog account-dialog"), form = el("form", "", "account-form");
     section.dataset.authMode = mode; form.id = "account-" + mode + "-form";
-    section.append(el("h2", registering ? tr("Создать аккаунт", "Create account") : tr("Вход в аккаунт", "Sign in")));
+    const heading = el("h2", registering ? tr("Создать аккаунт", "Create account") : tr("Вход в аккаунт", "Sign in"));
+    heading.id = "account-auth-title"; section.append(heading);
     const username = el("input", ""), password = el("input", ""), confirmation = el("input", "");
     username.id = "account-username"; username.name = "username"; username.autocomplete = "username";
     username.minLength = 3; username.maxLength = 24; username.pattern = "[A-Za-z0-9_]+"; username.required = true;
@@ -98,10 +127,7 @@ window.FrontiersAccounts = (() => {
     const submit = el("button", registering ? tr("Создать аккаунт", "Create account") : tr("Войти", "Sign in"), "primary");
     submit.type = "submit"; submit.disabled = !navigator.onLine;
     const availability = () => { if (!form.getAttribute("aria-busy")) submit.disabled = !navigator.onLine; };
-    window.addEventListener("online", availability); window.addEventListener("offline", availability);
-    document.getElementById("info-dialog").addEventListener("close", () => {
-      window.removeEventListener("online", availability); window.removeEventListener("offline", availability);
-    }, {once: true});
+    window.addEventListener("online", availability, {signal}); window.addEventListener("offline", availability, {signal});
     form.append(error, submit);
     form.addEventListener("submit", async event => {
       event.preventDefault(); if (!form.reportValidity() || submit.disabled) return;
@@ -114,9 +140,15 @@ window.FrontiersAccounts = (() => {
     });
     section.append(form, action(registering ? tr("Уже есть аккаунт? Войти", "Already have an account? Sign in") : tr("Нет аккаунта? Создать", "New here? Create an account"), () => authForm(registering ? "login" : "register"), "text-button"));
     if (registering) section.append(el("p", tr("Сохраните пароль в менеджере паролей. Восстановление по почте пока недоступно.", "Save your password in a password manager. Email recovery is not available yet."), "muted small"));
-    open(section); username.focus();
+    section.append(action(tr("Играть без аккаунта", "Play as guest"), chooseGuest, "text-button account-auth-guest"));
+    section.lastElementChild.id = "account-auth-guest";
+    document.getElementById("account-auth-content").replaceChildren(section);
+    document.getElementById("account-auth-close").setAttribute("aria-label", tr("Закрыть", "Close"));
+    if (!authDialog.open) authDialog.showModal();
+    username.focus();
   }
   async function show() {
+    if (!user) { authForm("login"); return; }
     await refresh();
     if (!user) { authForm("login"); return; }
     const section = el("section", "", "profile-dialog account-dialog");
@@ -189,7 +221,7 @@ window.FrontiersAccounts = (() => {
     url.searchParams.delete("deck"); history.replaceState(null, "", url);
   }
   return {
-    get user() { return user; }, show, share, importLink,
+    get user() { return user; }, show, share, importLink, offerOnEntry,
     localize: renderBanner,
     syncLabel,
     async attach(profile, api, showInfo, toast, source) {

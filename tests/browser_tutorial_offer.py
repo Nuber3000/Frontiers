@@ -8,6 +8,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from frontiers.app import create_app
+from browser_guest import GUEST_SESSION
 
 
 def run():
@@ -36,7 +37,9 @@ def run():
                 errors = []
                 for action in ("find-match", "create-room", "play-bot"):
                     context = browser.new_context(locale="ru-RU")
+                    context.add_init_script(GUEST_SESSION)
                     page = context.new_page()
+                    page.add_init_script(GUEST_SESSION)
                     requests, sockets = [], []
                     page.on("request", lambda request: requests.append(request.url) if request.method == "POST" else None)
                     page.on("websocket", lambda ws: sockets.append(ws.url))
@@ -85,7 +88,9 @@ def run():
                     context.close()
 
                 context = browser.new_context(locale="en-US")
+                context.add_init_script(GUEST_SESSION)
                 page = context.new_page()
+                page.add_init_script(GUEST_SESSION)
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(url)
                 expect(page.locator("#tutorial-button")).to_be_enabled()

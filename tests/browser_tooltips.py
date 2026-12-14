@@ -1,6 +1,7 @@
 """Verify tooltip hover delay with a paused browser clock."""
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
+from browser_guest import GUEST_SESSION
 
 
 def run():
@@ -8,6 +9,7 @@ def run():
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='msedge')
         page = browser.new_page()
+        page.add_init_script(GUEST_SESSION)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.set_content('''<style>button { width:300px; height:100px; } #game-tooltip { position:fixed; pointer-events:none; }</style>
