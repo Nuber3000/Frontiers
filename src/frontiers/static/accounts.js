@@ -2,19 +2,15 @@
 window.FrontiersAccounts = (() => {
   let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
-  const guestPreference = "frontiers.account-guest";
-  let guestChosen = false, authEvents = null, offered = false;
-  try { guestChosen = sessionStorage.getItem(guestPreference) === "1"; } catch {}
+  let authEvents = null;
+  function closeAuth() { document.getElementById("account-auth-dialog").close(); }
   function chooseGuest() {
-    guestChosen = true;
-    try { sessionStorage.setItem(guestPreference, "1"); } catch {}
-    document.getElementById("account-auth-dialog").close();
-    renderBanner();
+    closeAuth();
     if (!document.getElementById("landing").hidden) document.getElementById("player-name").focus();
   }
   const authDialog = document.getElementById("account-auth-dialog");
-  document.getElementById("account-auth-close").addEventListener("click", chooseGuest);
-  authDialog.addEventListener("cancel", event => { event.preventDefault(); chooseGuest(); });
+  document.getElementById("account-auth-close").addEventListener("click", closeAuth);
+  authDialog.addEventListener("cancel", event => { event.preventDefault(); closeAuth(); });
   authDialog.addEventListener("close", () => {
     authEvents?.abort();
     for (const input of authDialog.querySelectorAll('input[type="password"]')) input.value = "";
@@ -22,15 +18,8 @@ window.FrontiersAccounts = (() => {
   authDialog.addEventListener("click", event => {
     if (event.target !== authDialog) return;
     const bounds = authDialog.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) chooseGuest();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeAuth();
   });
-  function offerOnEntry() {
-    if (offered) return;
-    offered = true;
-    if (user || guestChosen || !navigator.onLine || document.getElementById("landing").hidden
-        || new URLSearchParams(location.search).has("room") || document.querySelector("dialog[open]")) return;
-    authForm("login");
-  }
   const en = () => document.documentElement.lang === "en";
   const tr = (ru, english) => en() ? english : ru;
   function el(tag, text, className = "") {
@@ -65,7 +54,7 @@ window.FrontiersAccounts = (() => {
         user = current; await window.FrontiersDeckSync.remember(user);
       } catch (error) { if (error.status && error.status < 500) throw error; }
     }
-    renderBanner();
+    renderAccountButton();
   }
   function syncLabel() {
     if (!user || !syncStore) return "";
@@ -79,25 +68,13 @@ window.FrontiersAccounts = (() => {
   window.addEventListener("frontiers:decks-updated", () => {
     for (const element of document.querySelectorAll(".deck-sync-status")) element.textContent = syncLabel();
   });
-  function renderBanner() {
-    const banner = document.getElementById("account-banner");
-    if (!banner) return;
-    banner.replaceChildren(); banner.setAttribute("aria-label", tr("Аккаунт", "Account"));
-    const description = el("p", user
-      ? tr("Колоды в аккаунте · Рейтинг", "Account decks · Rating")
-      : guestChosen ? tr("Вы играете без аккаунта. Колоды сохраняются на этом устройстве.", "You are playing as a guest. Decks are saved on this device.")
-      : tr("Войдите или создайте аккаунт, чтобы сохранять колоды и играть на рейтинг.", "Sign in or create an account to save decks and play for rating."));
-    const actions = el("div", "", "account-banner-actions");
-    const login = action(user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in"), show, "text-button");
+  function renderAccountButton() {
+    const control = document.getElementById("account-control");
+    if (!control) return;
+    const login = action(user ? `${user.username} · ${user.rating}` : tr("Войти", "Sign in"), show);
     login.id = "account-button"; login.disabled = !user && !navigator.onLine;
-    actions.append(login);
-    if (!user) {
-      const register = action(tr("Создать аккаунт", "Create account"), () => authForm("register"), "text-button");
-      register.id = "account-register"; register.disabled = !navigator.onLine;
-      const guest = action(tr("Играть без аккаунта", "Play as guest"), chooseGuest, "text-button"); guest.id = "account-guest";
-      actions.append(register, guest);
-    }
-    banner.append(description, actions);
+    login.setAttribute("aria-haspopup", "dialog");
+    control.replaceChildren(login);
   }
   function authForm(mode) {
     authEvents?.abort(); authEvents = new AbortController();
@@ -221,8 +198,8 @@ window.FrontiersAccounts = (() => {
     url.searchParams.delete("deck"); history.replaceState(null, "", url);
   }
   return {
-    get user() { return user; }, show, share, importLink, offerOnEntry,
-    localize: renderBanner,
+    get user() { return user; }, show, share, importLink,
+    localize: renderAccountButton,
     syncLabel,
     async attach(profile, api, showInfo, toast, source) {
       catalog = source;
@@ -235,8 +212,8 @@ window.FrontiersAccounts = (() => {
         if (error.status && error.status < 500) throw error;
         user = await window.FrontiersDeckSync.cachedUser();
       }
-      renderBanner();
-      window.addEventListener("online", renderBanner); window.addEventListener("offline", renderBanner);
+      renderAccountButton();
+      window.addEventListener("online", renderAccountButton); window.addEventListener("offline", renderAccountButton);
       if (!user) return profile;
       syncStore = await window.FrontiersDeckSync.create(user, call, local.validateDeck, notify);
       if (navigator.onLine) {

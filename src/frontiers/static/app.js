@@ -2269,7 +2269,6 @@
         try { const saved = await api(`/api/rooms/${encodeURIComponent(code)}`); receive(saved); connect(saved.code); }
         catch (error) { if (error.status !== 403) toast(error.message); }
       }
-      if (!state && !busy && !matchSearch) window.FrontiersAccounts.offerOnEntry();
     } catch { toast(t("Не удалось загрузить карты. Проверьте соединение и обновите страницу.")); }
   }
   boot();

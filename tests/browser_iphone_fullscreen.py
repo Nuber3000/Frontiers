@@ -12,7 +12,6 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from frontiers.app import create_app
-from browser_guest import GUEST_SESSION
 
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
 NO_FULLSCREEN = """Object.defineProperty(document, 'fullscreenEnabled', {get: () => false});
@@ -59,10 +58,8 @@ def run(output):
                 viewport={"width": 393, "height": 852},
                 device_scale_factor=2,
             )
-            mobile.add_init_script(GUEST_SESSION)
             mobile.add_init_script(NO_FULLSCREEN)
             page = mobile.new_page()
-            page.add_init_script(GUEST_SESSION)
             page.on("pageerror", lambda error: errors.append(str(error)))
             try:
                 page.goto(origin + "/ru/")
@@ -123,18 +120,15 @@ def run(output):
                     is_mobile=True,
                     viewport={"width": 393, "height": 852},
                 )
-                installed.add_init_script(GUEST_SESSION)
                 installed.add_init_script(
                     NO_FULLSCREEN
                     + "Object.defineProperty(navigator,'standalone',{get:()=>true});"
                 )
                 standalone = installed.new_page()
-                standalone.add_init_script(GUEST_SESSION)
                 standalone.goto(origin + "/ru/")
                 expect(standalone.locator("#fullscreen-button")).to_be_hidden()
                 installed.close()
                 desktop = browser.new_page()
-                desktop.add_init_script(GUEST_SESSION)
                 desktop.goto(origin + "/en/")
                 native = desktop.locator("#fullscreen-button")
                 expect(native).to_be_visible()

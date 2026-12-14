@@ -13,7 +13,6 @@ import uvicorn
 from frontiers.app import create_app
 from frontiers.cards import CombatRow as Row
 from test_engine import fixture, put
-from browser_guest import GUEST_SESSION
 
 
 FINGERPRINT = """() => {
@@ -62,9 +61,7 @@ def run(output):
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge")
                 page = browser.new_page(locale="ru-RU", viewport={"width": 1440, "height": 900})
-                page.add_init_script(GUEST_SESSION)
                 other = browser.new_page(locale="ru-RU", viewport={"width": 1366, "height": 768})
-                other.add_init_script(GUEST_SESSION)
                 page.add_init_script("localStorage.setItem('frontiers.sound',JSON.stringify({enabled:false,volume:.25}))")
                 other.add_init_script("localStorage.setItem('frontiers.sound',JSON.stringify({enabled:false,volume:.25}))")
                 errors = []

@@ -9,12 +9,6 @@
 .offline-dialog button { margin: 12px 0; }
 .offline-dialog { max-width: 40rem; }
 
-.account-banner { border-block: 1px solid #755b32; padding: .85rem 0; margin: .4rem 0 1.1rem; }
-.account-banner p { margin: 0 0 .5rem; font-size: .9rem; color: #c6bca5; line-height: 1.5; }
-.account-banner-actions { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; }
-.account-banner-actions .text-button { padding: .25rem 0; border: 0; border-radius: 0; font: inherit; font-size: .9rem; text-align: left; color: #dfbd76; background: none; }
-.account-banner-actions .text-button:hover { color: #ffe2a5; text-decoration: underline; }
-.account-banner-actions #account-guest { color: #b6aa96; }
 .account-form-error { color: #f2a9a0; margin: 0; }
 
 .account-auth-dialog { width: min(38rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); box-sizing: border-box; padding: 1.5rem; }
@@ -22,3 +16,7 @@
 .account-auth-dialog h2 { padding-right: 1.8rem; }
 .account-auth-guest { display: block; }
 @media(max-width:600px) { .account-auth-dialog { padding: 1.1rem; } }
+
+.entry-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+.entry-heading h2 { margin: 0; }
+#account-control { min-width: 0; max-width: 100%; }

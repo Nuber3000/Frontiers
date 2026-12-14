@@ -10,7 +10,6 @@ import uvicorn
 
 from frontiers.app import create_app
 from test_engine import fixture, put
-from browser_guest import GUEST_SESSION
 
 
 # Use the browser's real audio renderer, with output kept in an in-memory buffer.
@@ -88,7 +87,6 @@ def run():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge")
                 page = browser.new_page(locale="ru-RU", viewport={"width": 1280, "height": 720})
-                page.add_init_script(GUEST_SESSION)
                 page.add_init_script(AUDIO_RENDERER)
                 errors, audio_requests = [], []
                 page.on("pageerror", lambda error: errors.append(str(error)))
@@ -211,7 +209,6 @@ def run():
                 created = page.request.post(url + "/api/rooms", data={"name": "Actor"}).json()
                 code = created["code"]
                 other = browser.new_page(locale="ru-RU", viewport={"width": 1280, "height": 720})
-                other.add_init_script(GUEST_SESSION)
                 other.add_init_script(AUDIO_RENDERER)
                 other.on("pageerror", lambda error: errors.append(str(error)))
                 other.request.post(url + f"/api/rooms/{code}/join", data={"name": "Opponent"})

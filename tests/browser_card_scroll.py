@@ -10,7 +10,6 @@ import uvicorn
 
 from frontiers.app import create_app
 from test_engine import fixture, put
-from browser_guest import GUEST_SESSION
 
 
 def run():
@@ -39,7 +38,6 @@ def run():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge")
                 page = browser.new_page(locale="ru-RU", viewport={"width": 1280, "height": 720}, reduced_motion="reduce")
-                page.add_init_script(GUEST_SESSION)
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 base = f"http://127.0.0.1:{port}"
