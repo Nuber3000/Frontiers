@@ -14,6 +14,7 @@ import time
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 from frontiers.app import create_app, STATIC
+from browser_guest import GUEST_ON_ENTRY
 
 
 def prepare_social_preview(browser, language):
@@ -32,6 +33,7 @@ def prepare_social_preview(browser, language):
                        "champion": asset("burgundy/champion.webp"), "ranger": asset("skone/ranger.webp")}.items():
         markup = markup.replace("{{" + key + "}}", value)
     preview = browser.new_page(viewport={"width": 1200, "height": 630}, device_scale_factor=1)
+    preview.add_init_script(GUEST_ON_ENTRY)
     try:
         preview.set_content(markup)
         preview.evaluate("async () => { await document.fonts.ready; await Promise.all([...document.images].map(img => img.decode())); }")
@@ -54,6 +56,7 @@ def check_persistent_navigation(browser, origin, errors):
           }});
         })();""")
         page = context.new_page()
+        page.add_init_script(GUEST_ON_ENTRY)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(origin + start)
         page.locator("#sound-button").click()
@@ -169,6 +172,7 @@ def run(prepare_previews=False):
                 # Create a real two-player match, then capture its board without private user data.
                 contexts = [browser.new_context(locale="en-US", viewport={"width": 1366, "height": 768}) for _ in range(2)]
                 first, second = [context.new_page() for context in contexts]
+                for guest_surface in (first, second): guest_surface.add_init_script(GUEST_ON_ENTRY)
                 for page in (first, second):
                     page.on("pageerror", lambda e: errors.append(str(e)))
                 first.goto(origin + "/en/")
@@ -219,6 +223,7 @@ def run(prepare_previews=False):
                 for language in ("ru", "en"):
                     context = browser.new_context(locale="en-US" if language == "ru" else "ru-RU")
                     page = context.new_page()
+                    page.add_init_script(GUEST_ON_ENTRY)
                     page.on("pageerror", lambda e: errors.append(str(e)))
                     for width, height in ((1366, 768), (390, 844), (360, 640)):
                         page.set_viewport_size({"width": width, "height": height})

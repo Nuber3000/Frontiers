@@ -135,10 +135,13 @@ def run(channel, output):
 
                 assert not page.locator("#display-controls #account-button").count()
                 expect(page.locator("#play-bot")).to_be_enabled()
-                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
+                expect(page.locator("#account-auth-dialog")).to_be_visible()
+                expect(page.locator("#account-login-form")).to_be_visible()
                 expect(page.locator("#info-dialog")).not_to_be_visible()
                 assert not page.locator("#account-banner, #account-register, #account-guest").count()
                 page.screenshot(path=str(output / "manual-login-mobile.png"), full_page=True)
+                page.locator("#account-auth-guest").click()
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
                 page.locator("#account-button").click()
                 expect(page.locator("[data-auth-mode=login]")).to_be_visible()
                 assert not page.locator("#account-confirm-password").count()
@@ -148,7 +151,8 @@ def run(channel, output):
                 expect(page.locator("#account-password")).to_have_value("")
                 page.reload()
                 expect(page.locator("#play-bot")).to_be_enabled()
-                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
+                expect(page.locator("#account-auth-dialog")).to_be_visible()
+                page.locator("#account-auth-close").click()
                 page.locator("#account-button").click()
                 expect(page.locator("#account-auth-dialog")).to_be_visible()
                 page.get_by_role(
@@ -180,7 +184,7 @@ def run(channel, output):
                 page.locator("#account-button").click()
                 with page.expect_navigation():
                     page.get_by_role("button", name="Выйти", exact=True).click()
-                page.locator("#account-button").click()
+                expect(page.locator("#account-auth-dialog")).to_be_visible()
                 page.locator("#account-username").fill("mobile_entry")
                 page.locator("#account-password").fill(password)
                 with page.expect_navigation():
@@ -258,7 +262,8 @@ def run(channel, output):
                     ).not_to_be_visible()
                     guest_page.goto(f"http://127.0.0.1:{port}/ru/")
                     expect(guest_page.locator("#play-bot")).to_be_enabled()
-                    expect(guest_page.locator("#account-auth-dialog")).not_to_be_visible()
+                    expect(guest_page.locator("#account-auth-dialog")).to_be_visible()
+                    guest_page.locator("#account-auth-close").click()
                     guest_page.locator("#account-button").click()
                     expect(guest_page.locator("#account-auth-dialog")).to_be_visible()
                     guest_page.locator("#account-auth-close").click()
@@ -267,16 +272,14 @@ def run(channel, output):
                     ).not_to_be_visible()
                     guest_page.reload()
                     expect(guest_page.locator("#play-bot")).to_be_enabled()
-                    expect(
-                        guest_page.locator("#account-auth-dialog")
-                    ).not_to_be_visible()
+                    expect(guest_page.locator("#account-auth-dialog")).to_be_visible()
                 finally:
                     invited.close()
                 assert not errors, errors
                 print(
                     json.dumps(
                         {
-                            "login_only_by_button": "ok",
+                            "login_on_entry_and_by_button": "ok",
                             "invitation_and_close_button": "ok",
                             "manual_reopen_and_no_banner": "ok",
                             "separate_forms": "ok",

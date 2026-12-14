@@ -24,6 +24,7 @@ from frontiers.models import PlacedCard
 from frontiers.shiron import SHIRON_DECK
 from browser_smoke import assert_game_fits, snapshot, wait_version, save_announcement, click_move
 from test_engine import fixture, put
+from browser_guest import GUEST_ON_ENTRY
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +52,7 @@ def run(channel, output):
             browser = p.chromium.launch(headless=True, channel=None if channel == 'chromium' else channel)
             contexts = [browser.new_context(locale="ru-RU", viewport={'width': w, 'height': h}) for w, h in [(1440, 1000), (1366, 768)]]
             pages = [context.new_page() for context in contexts]
+            for guest_surface in pages: guest_surface.add_init_script(GUEST_ON_ENTRY)
             for page in pages:
                 page.set_default_timeout(15000)
                 page.on('pageerror', lambda error: errors.append(str(error)))

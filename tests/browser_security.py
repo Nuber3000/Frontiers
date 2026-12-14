@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 import uvicorn
 from frontiers.app import create_app
 from frontiers.security import AbuseGuard
+from browser_guest import GUEST_ON_ENTRY
 
 
 def run(channel, output):
@@ -34,6 +35,7 @@ def run(channel, output):
             browser=p.chromium.launch(channel=channel,headless=True)
             context=browser.new_context(locale="ru-RU",viewport={"width":1440,"height":1000})
             page=context.new_page(); page.set_default_timeout(15000)
+            page.add_init_script(GUEST_ON_ENTRY)
             page.on("pageerror",lambda error:errors.append(str(error)))
             # Only external SDK/Siteverify are fixtures. The application's signed session,
             # admission, binding, one-use nonce and retry endpoints are real.
