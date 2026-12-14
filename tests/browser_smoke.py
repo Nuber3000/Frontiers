@@ -18,7 +18,6 @@ import time
 import urllib.request
 
 from playwright.sync_api import sync_playwright
-from browser_guest import GUEST_SESSION
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -312,7 +311,6 @@ def save_artwork_gallery(browser, url, catalog, output):
         tiles.append(f'<article><img src="{url}/static/{leader["portrait"]}">'
                      f'<p>{html.escape(catalog["factions"][leader["faction"]]["leader"])} · {html.escape(leader["name"])}</p></article>')
     gallery = browser.new_page(locale="ru-RU", viewport={'width': 1540, 'height': 1200})
-    gallery.add_init_script(GUEST_SESSION)
     try:
         gallery.set_content(f'''<!doctype html><html lang="ru"><meta charset="utf-8">
           <link rel="stylesheet" href="{url}/static/cards.css">
@@ -356,7 +354,6 @@ def save_portrait_review(browser, page, url, output):
       return card.outerHTML;
     }).join('')''')
     review = browser.new_page(locale="ru-RU", viewport={'width': 810, 'height': 860})
-    review.add_init_script(GUEST_SESSION)
     try:
         review.set_content(f'''<!doctype html><html lang="ru"><meta charset="utf-8">
           <link rel="stylesheet" href="{url}/static/styles.css">
@@ -391,7 +388,6 @@ def save_icon_review(browser, page, url, output):
         blocks.append(f'<section><h2>{html.escape(item["name"])}</h2><div class="sizes">{samples}</div>'
                       f'<div class="card-preview">{item["card"]}</div></section>')
     review = browser.new_page(locale="ru-RU", viewport={'width': 1024, 'height': 640})
-    review.add_init_script(GUEST_SESSION)
     try:
         review.set_content(f'''<!doctype html><html lang="ru"><meta charset="utf-8">
           <link rel="stylesheet" href="{url}/static/styles.css">
@@ -447,9 +443,7 @@ def run(browser_channel, output):
                 browser = playwright.chromium.launch(
                     headless=True, channel=None if browser_channel == "chromium" else browser_channel)
                 contexts = [browser.new_context(locale="ru-RU", viewport={"width": 1440, "height": 1100}) for _ in range(2)]
-                for guest_surface in contexts: guest_surface.add_init_script(GUEST_SESSION)
                 pages = [context.new_page() for context in contexts]
-                for guest_surface in pages: guest_surface.add_init_script(GUEST_SESSION)
                 for page in pages:
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.set_default_timeout(12000)
@@ -742,9 +736,7 @@ def run(browser_channel, output):
                         assert page.locator('#mulligan-dialog').is_hidden()
                     moves_used.add("pass")
                     mobile = browser.new_context(locale="ru-RU", viewport={"width": 390, "height": 844})
-                    mobile.add_init_script(GUEST_SESSION)
                     mobile_page = mobile.new_page()
-                    mobile_page.add_init_script(GUEST_SESSION)
                     mobile_page.goto(url)
                     mobile_page.screenshot(path=str(output / "mobile-landing.png"), full_page=True)
                     assert mobile_page.evaluate("document.documentElement.scrollWidth <= innerWidth")

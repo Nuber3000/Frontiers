@@ -11,7 +11,6 @@ from contextlib import suppress
 from pathlib import Path
 
 import uvicorn
-from browser_guest import GUEST_SESSION
 from fastapi.responses import Response
 from playwright.sync_api import expect, sync_playwright
 
@@ -106,7 +105,6 @@ def run(channel, output):
                 if channel != "chromium":
                     options["channel"] = channel
                 context = p.chromium.launch_persistent_context(profile, **options)
-                context.add_init_script(GUEST_SESSION)
 
                 def watch(page):
                     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -205,7 +203,8 @@ def run(channel, output):
                 page.locator("#result-continue").click()
                 context.set_offline(False)
                 page.goto(origin + "/ru/")
-                page.locator("#account-register").click()
+                page.locator("#account-button").click()
+                page.get_by_role("button", name="Нет аккаунта? Создать", exact=True).click()
                 page.locator("#account-username").fill("offline_account")
                 page.locator("#account-password").fill(
                     "Offline-account-123!"

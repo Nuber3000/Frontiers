@@ -134,18 +134,11 @@ def run(channel, output):
                 }, icon
 
                 assert not page.locator("#display-controls #account-button").count()
-                expect(page.locator("#account-auth-dialog")).to_be_visible()
-                expect(page.locator("#account-login-form")).to_be_visible()
+                expect(page.locator("#play-bot")).to_be_enabled()
+                expect(page.locator("#account-auth-dialog")).not_to_be_visible()
                 expect(page.locator("#info-dialog")).not_to_be_visible()
-                expect(page.locator("#account-username")).to_be_focused()
-                page.locator("#account-auth-dialog").screenshot(
-                    path=str(output / "automatic-login-mobile.png")
-                )
-                page.locator("#account-auth-guest").click()
-                expect(page.locator("#account-banner")).to_contain_text(
-                    "Вы играете без аккаунта"
-                )
-                expect(page.locator("#player-name")).to_be_focused()
+                assert not page.locator("#account-banner, #account-register, #account-guest").count()
+                page.screenshot(path=str(output / "manual-login-mobile.png"), full_page=True)
                 page.locator("#account-button").click()
                 expect(page.locator("[data-auth-mode=login]")).to_be_visible()
                 assert not page.locator("#account-confirm-password").count()
@@ -204,7 +197,7 @@ def run(channel, output):
                 page.wait_for_function(
                     "() => document.getElementById('connection').classList.contains('online')"
                 )
-                expect(page.locator("#account-banner")).to_be_hidden()
+                expect(page.locator("#account-control")).to_be_hidden()
                 expect(page.locator("#account-auth-dialog")).not_to_be_visible()
                 expect(page.locator("#account-button")).to_be_hidden()
                 page.locator("#sound-button").click()
@@ -264,6 +257,9 @@ def run(channel, output):
                         guest_page.locator("#account-auth-dialog")
                     ).not_to_be_visible()
                     guest_page.goto(f"http://127.0.0.1:{port}/ru/")
+                    expect(guest_page.locator("#play-bot")).to_be_enabled()
+                    expect(guest_page.locator("#account-auth-dialog")).not_to_be_visible()
+                    guest_page.locator("#account-button").click()
                     expect(guest_page.locator("#account-auth-dialog")).to_be_visible()
                     guest_page.locator("#account-auth-close").click()
                     expect(
@@ -280,9 +276,9 @@ def run(channel, output):
                 print(
                     json.dumps(
                         {
-                            "automatic_login_dialog": "ok",
+                            "login_only_by_button": "ok",
                             "invitation_and_close_button": "ok",
-                            "manual_reopen_and_guest_session": "ok",
+                            "manual_reopen_and_no_banner": "ok",
                             "separate_forms": "ok",
                             "guest_choice": "ok",
                             "password_boundaries": "ok",

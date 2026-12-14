@@ -13,7 +13,6 @@ from frontiers.app import create_app
 from frontiers.cards import CombatRow as Row
 from test_engine import fixture, put
 from browser_smoke import assert_game_fits, assert_lobby_fits
-from browser_guest import GUEST_SESSION
 
 
 def run(output):
@@ -35,7 +34,6 @@ def run(output):
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge")
                 pages = [browser.new_page(locale="ru-RU", viewport={"width": 1440, "height": 900}, reduced_motion="reduce") for _ in range(2)]
-                for guest_surface in pages: guest_surface.add_init_script(GUEST_SESSION)
                 errors = []
                 for page in pages:
                     page.on("pageerror", lambda error: errors.append(str(error)))

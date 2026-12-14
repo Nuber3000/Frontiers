@@ -19,7 +19,6 @@ from frontiers.cards import CombatRow as Row
 from frontiers.engine import WeatherEffect
 from browser_smoke import assert_game_fits, assert_lobby_fits, snapshot, wait_version, click_move
 from test_engine import fixture, put
-from browser_guest import GUEST_SESSION
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,9 +45,7 @@ def run(channel, output):
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, channel=None if channel == 'chromium' else channel)
             contexts = [browser.new_context(locale="ru-RU", viewport={'width':1440, 'height':1000}) for _ in range(2)]
-            for guest_surface in contexts: guest_surface.add_init_script(GUEST_SESSION)
             pages = [ctx.new_page() for ctx in contexts]
-            for guest_surface in pages: guest_surface.add_init_script(GUEST_SESSION)
             for page in pages:
                 page.set_default_timeout(15000)
                 page.on('pageerror', lambda error: errors.append(str(error)))
