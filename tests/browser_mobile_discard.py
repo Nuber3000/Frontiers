@@ -79,7 +79,10 @@ def run(channel, output):
                 second.locator("#player-name").fill("Second")
                 second.locator("#join-room").click()
                 second.wait_for_selector("#connection.online", state="attached")
-                game = fixture(["scorch", "knight"], ["crossbow", "spy_scribe"])
+                game = fixture(
+                    ["scorch"] + ["knight"] * 9,
+                    ["crossbow", "spy_scribe"] + ["knight"] * 8,
+                )
                 game.players[0].discard = [
                     game._new_card("knight"),
                     game._new_card("scorch"),
@@ -135,7 +138,9 @@ def run(channel, output):
                     ).count()
                     if (width, height) == (390, 844):
                         first.locator('#info-content [data-card-key="knight"]').tap()
-                        expect(first.locator("#info-content .card-details")).to_be_visible()
+                        expect(
+                            first.locator("#info-content .card-details")
+                        ).to_be_visible()
                     first.locator("#close-info").tap()
                     enemy.tap()
                     expect(first.locator("#info-content h2")).to_have_text(
