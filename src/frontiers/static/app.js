@@ -1063,7 +1063,10 @@
     const details = node("div", "player-details");
     const counts = node("div", "player-meta");
     counts.append(node("span", "player-card-count", t("В руке: {0}", player.hand_count)), gems);
-    details.append(heading, node("span", "player-faction", faction.name), counts);
+    const discard = button(t("Сброс · {0}", presentedDiscard(side).length), () => openDiscard(side), "mobile-discard-button");
+    discard.id = side === state.me ? "mobile-own-discard" : "mobile-enemy-discard";
+    discard.setAttribute("aria-haspopup", "dialog");
+    details.append(heading, node("span", "player-faction", faction.name), counts, discard);
     const parts = [emblem, details];
     if (player.passed) parts.push(node("div", "passed-tag", t("Пас")));
     if (!state.seats[side].online) parts.push(node("div", "passed-tag", t("Не в сети")));
@@ -1169,8 +1172,12 @@
     const faction = factionKey(state.game.players[side].leader);
     const preview = node("span", `discard-preview ${card ? artClass(card, faction) : ""}`);
     preview.append(card?.key === "frost" ? icon("frost") : node("span", "", card ? glyph(card, faction) : "∅"));
-    $(side === state.me ? "own-discard" : "enemy-discard").replaceChildren(
-      preview, node("small", "", t("Сброс · {0}", discard.length)));
+    const own = side === state.me, label = `${t(own ? "Ваш сброс" : "Сброс соперника")}: ${discard.length}`;
+    const pile = $(own ? "own-discard" : "enemy-discard");
+    pile.replaceChildren(preview, node("small", "", t("Сброс · {0}", discard.length)));
+    pile.setAttribute("aria-label", label);
+    const mobile = $(own ? "mobile-own-discard" : "mobile-enemy-discard");
+    if (mobile) { mobile.textContent = t("Сброс · {0}", discard.length); mobile.setAttribute("aria-label", label); }
   }
   function renderDiscardCards(list, side) {
     const cards = presentedDiscard(side);
@@ -2156,15 +2163,17 @@
     log.append(...[...events].reverse().map(event => node("li", "", event)));
     content.append(log); showInfo(content);
   });
+  function openDiscard(side) {
+    if (!state?.game) return;
+    const content = node("div");
+    content.append(node("h2", "", side === state.me ? t("Ваш сброс") : t("Сброс соперника")));
+    const list = node("div", "choice-cards");
+    list.dataset.discardSide = side;
+    renderDiscardCards(list, side);
+    content.append(list); showInfo(content);
+  }
   for (const [id, own] of [["own-discard", true], ["enemy-discard", false]]) {
-    $(id).addEventListener("click", () => {
-      const side = own ? state.me : 1 - state.me;
-      const content = node("div"); content.append(node("h2", "", own ? t("Ваш сброс") : t("Сброс соперника")));
-      const list = node("div", "choice-cards");
-      list.dataset.discardSide = side;
-      renderDiscardCards(list, side);
-      content.append(list); showInfo(content);
-    });
+    $(id).addEventListener("click", () => openDiscard(own ? state.me : 1 - state.me));
   }
   $("close-info").addEventListener("click", () => $("info-dialog").close());
   dismissOutside($("info-dialog"), $("info-dialog"), () => $("info-dialog").close());
