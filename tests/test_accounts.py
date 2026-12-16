@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from frontiers.accounts import Accounts, password_hash
 from frontiers.app import create_app
 from frontiers.catalog import STARTER_DECK
+from frontiers.engine import Game
 from frontiers.matchmaking import Matchmaking
 from frontiers.rooms import RoomError, RoomStore
 
@@ -21,6 +22,14 @@ DECK = {
     "faction": "burgundy",
     "cards": list(STARTER_DECK),
 }
+
+
+def completed_game(match_id, winner):
+    game = Game.create(
+        ["First", "Second"], [STARTER_DECK, STARTER_DECK], ["sun", "sun"]
+    )
+    game.match_id, game.winner, game.phase = match_id, winner, "finished"
+    return game
 
 
 class AccountTests(unittest.TestCase):
@@ -244,7 +253,7 @@ class AccountTests(unittest.TestCase):
                 SimpleNamespace(account_id=second["id"]),
             ],
         )
-        game = SimpleNamespace(match_id="exact-test", winner=0)
+        game = completed_game("exact-test", 0)
         with store.lock, store.db:
             store.db.execute("UPDATE users SET rating=1200 WHERE id=?", (first["id"],))
         store.result(room, game)
@@ -299,7 +308,7 @@ class AccountTests(unittest.TestCase):
                 "CREATE TRIGGER fail_rating BEFORE INSERT ON rating_changes BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
             )
         with self.assertRaises(RoomError):
-            upgraded.result(room, SimpleNamespace(match_id="rollback", winner=0))
+            upgraded.result(room, completed_game("rollback", 0))
         self.assertEqual(
             upgraded.db.execute("SELECT count(*) FROM results").fetchone()[0], 1
         )
@@ -309,10 +318,114 @@ class AccountTests(unittest.TestCase):
         )
         with upgraded.db:
             upgraded.db.execute("DROP TRIGGER fail_rating")
-        upgraded.result(room, SimpleNamespace(match_id="draw", winner=None))
+        upgraded.result(room, completed_game("draw", None))
         self.assertEqual(upgraded.rating_history(ids[0])[0]["delta"], 0)
+        self.assertEqual(len(upgraded.match_history(ids[0])), 1)
         self.assertEqual(upgraded.rating_history(ids[1])[0]["delta"], 0)
         upgraded.db.close()
+
+    def test_history_records_both_sides_and_import_cannot_change_rating(self):
+        uid = self.register(self.client, "history_owner")["id"]
+        store = self.app.state.accounts
+        other = store.authenticate("history_peer", PASSWORD, True)[1]["id"]
+        room = SimpleNamespace(
+            ranked=True,
+            seats=[SimpleNamespace(account_id=account) for account in (uid, other)],
+        )
+        game = completed_game("1" * 32, 0)
+        game.history = [{"round": 1, "scores": [24, 8]}]
+        store.result(room, game)
+        store.result(room, game)
+        endpoint = "/api/account/match-history"
+        response = self.client.get(endpoint).json()
+        result = response["results"][0]
+        self.assertEqual(response["account_id"], uid)
+        self.assertEqual(result["rating"], {"before": 1000, "after": 1012, "delta": 12})
+        self.assertEqual(result["rounds"], [{"round": 1, "scores": [24, 8]}])
+        other_item = store.match_history(other)[0]
+        self.assertEqual(other_item["outcome"], "defeat")
+        self.assertEqual(other_item["rounds"], [{"round": 1, "scores": [8, 24]}])
+        self.assertEqual(other_item["rating"]["delta"], -12)
+        edit = {key: value for key, value in result.items() if key != "rating"}
+        edit.update(outcome="defeat", ranked=None)
+        self.assertEqual(
+            self.client.post(endpoint, json={"owner": uid, "entries": [edit]}).json()[
+                "results"
+            ],
+            [result],
+        )
+        edit["id"] = "1" * 32 + ":1"
+        self.assertEqual(
+            self.client.post(endpoint, json={"owner": uid, "entries": [edit]}).json()[
+                "results"
+            ],
+            [result],
+        )
+        edit.update(id="2" * 32 + ":0", ranked=False)
+        self.assertEqual(
+            self.client.post(
+                endpoint, json={"owner": other, "entries": [edit]}
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            self.client.post(
+                endpoint,
+                json={"owner": uid, "entries": [{**edit, "rating": {"delta": 999}}]},
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                endpoint,
+                json={
+                    "owner": uid,
+                    "entries": [
+                        {
+                            **edit,
+                            "players": [
+                                {"name": "<img>", "faction": "burgundy"},
+                                edit["players"][1],
+                            ],
+                        }
+                    ],
+                },
+            ).status_code,
+            422,
+        )
+        for _ in range(2):
+            merged = self.client.post(
+                endpoint, json={"owner": uid, "entries": [edit]}
+            ).json()["results"]
+            self.assertEqual(
+                {item["id"] for item in merged}, {result["id"], edit["id"]}
+            )
+        copy = next(item for item in merged if item["id"] == edit["id"])
+        self.assertNotIn("rating", copy)
+        self.assertEqual(self.client.get("/api/account").json()["user"]["rating"], 1012)
+        self.assertEqual(store.match_history(other), [other_item])
+        self.client.post("/api/account/logout")
+        self.assertEqual(self.client.get(endpoint).status_code, 401)
+
+    def test_new_history_survives_restart_for_unranked_game_with_guest(self):
+        uid = self.register(self.client, "history_friend")["id"]
+        store = self.app.state.accounts
+        room = SimpleNamespace(
+            ranked=False,
+            seats=[SimpleNamespace(account_id=uid), SimpleNamespace(account_id=None)],
+        )
+        game = completed_game("3" * 32, 0)
+        store.result(room, game)
+        reopened = Accounts(self.path)
+        try:
+            item = reopened.match_history(uid)[0]
+            self.assertEqual(item["id"], game.match_id + ":0")
+            self.assertEqual(item["outcome"], "victory")
+            self.assertFalse(item["ranked"])
+            self.assertNotIn("rating", item)
+            self.assertEqual(reopened.rating_history(uid), [])
+        finally:
+            reopened.db.close()
 
     def test_sql_looking_name_is_stored_as_literal_data(self):
         self.register(self.client, "literal")
@@ -446,7 +559,7 @@ class AccountTests(unittest.TestCase):
         self.assertEqual([(r[0], r[1]) for r in rows], [(988, 1), (1012, 1)])
         friendly = rooms.create("c", "C", account_id=first["id"])
         friendly.join("d", "D", account_id=second["id"])
-        store.result(friendly, SimpleNamespace(match_id="unranked", winner=0))
+        store.result(friendly, completed_game("unranked", 0))
         self.assertEqual(
             store.db.execute("SELECT count(*) FROM results").fetchone()[0], 1
         )

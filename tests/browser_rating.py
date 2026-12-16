@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import uvicorn
+from browser_offline import launch_bot
 from browser_smoke import assert_lobby_fits
 from playwright.sync_api import expect, sync_playwright
 
@@ -85,7 +86,12 @@ def run(channel, output):
                     expect(page.locator("#lobby-rating")).to_contain_text(
                         "1000", timeout=15000
                     )
-                for width, height in ((1920, 1080), (1366, 768), (1280, 720), (1024, 768)):
+                for width, height in (
+                    (1920, 1080),
+                    (1366, 768),
+                    (1280, 720),
+                    (1024, 768),
+                ):
                     first.set_viewport_size({"width": width, "height": height})
                     assert_lobby_fits(first)
                 first.set_viewport_size({"width": 1440, "height": 900})
@@ -116,7 +122,7 @@ def run(channel, output):
                     )
                     page.locator("#close-info").click()
                 first.evaluate(
-                    """() => { const key='frontiers.profile.v1.history'; const items=JSON.parse(localStorage.getItem(key)); delete items[0].rating; localStorage.setItem(key,JSON.stringify(items)); }"""
+                    """() => Object.keys(localStorage).filter(key => key.startsWith('frontiers.profile.v1.history.account.')).forEach(key => localStorage.removeItem(key))"""
                 )
                 first.reload()
                 expect(first.locator("#result-dialog")).to_be_visible()
@@ -169,6 +175,80 @@ def run(channel, output):
                         else "Rating: 0 · Unranked match"
                     )
                     assert page.locator(".history-item").count() == 2
+                # A clean phone has no local data, but sees both matches from the PC.
+                mobile_context = browser.new_context(
+                    locale="ru-RU",
+                    viewport={"width": 390, "height": 844},
+                    is_mobile=True,
+                    has_touch=True,
+                    service_workers="block",
+                    reduced_motion="reduce",
+                )
+                mobile = mobile_context.new_page()
+                mobile.on("dialog", lambda dialog: dialog.accept())
+                mobile.on("pageerror", lambda error: errors.append(str(error)))
+                login = mobile_context.request.post(
+                    origin + "/api/account/login",
+                    data={"username": "rating_0", "password": "test password 123"},
+                )
+                assert login.status == 200, login.text()
+                mobile.goto(origin + "/ru/")
+                mobile.locator("#landing-history").click()
+                expect(mobile.locator(".history-item")).to_have_count(2)
+                expect(mobile.locator(".history-rating").last).to_have_text(
+                    "Рейтинг: −12 · 1000 → 988"
+                )
+                mobile.locator("#close-info").click()
+                mobile.evaluate("""() => localStorage.setItem('frontiers.profile.v1.history', JSON.stringify([{
+                  id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0',finishedAt:Date.now()-86400000,outcome:'draw',
+                  players:[{name:'Legacy player',faction:'burgundy'},{name:'Legacy opponent',faction:'burgundy'}],rounds:[]
+                }]))""")
+                mobile.locator("#landing-history").click()
+                expect(mobile.locator(".history-item")).to_have_count(2)
+                mobile.locator("#import-match-history").click()
+                expect(mobile.get_by_text("Legacy player", exact=False)).to_be_visible()
+                expect(mobile.locator("#import-match-history")).to_be_hidden()
+                mobile.locator("#close-info").click()
+
+                # Play against the local bot after losing network. Reconnect to upload.
+                launch_bot(mobile)
+                mobile.locator("#ready-button").click()
+                mobile.locator("#mulligan-dialog").wait_for(state="visible")
+                mobile_context.set_offline(True)
+                mobile.locator("#mulligan-concede").click()
+                expect(mobile.locator("#result-dialog")).to_be_visible(timeout=15000)
+                mobile.locator("#result-continue").click()
+                mobile.locator("#match-history").click()
+                expect(mobile.locator(".history-item")).to_have_count(4)
+                expect(mobile.get_by_text("Ожидают синхронизации: 1.")).to_be_visible()
+                # Another device only sees the three already uploaded summaries.
+                first.locator("#close-info").click()
+                first.locator("#match-history").click()
+                expect(first.locator(".history-item")).to_have_count(3)
+                mobile_context.set_offline(False)
+                expect(mobile.get_by_text("Ожидают синхронизации: 1.")).to_be_hidden()
+                first.locator("#close-info").click()
+                first.locator("#match-history").click()
+                expect(first.locator(".history-item")).to_have_count(4)
+                expect(first.locator(".history-rating").first).to_have_text(
+                    "Рейтинг: 0 · Нерейтинговый матч"
+                )
+                mobile.locator("#info-dialog").screenshot(
+                    path=str(output / "synced-history-mobile.png")
+                )
+                # Switching accounts on the same device must not expose the first history.
+                login = mobile_context.request.post(
+                    origin + "/api/account/login",
+                    data={"username": "rating_1", "password": "test password 123"},
+                )
+                assert login.status == 200, login.text()
+                mobile.goto(origin + "/ru/")
+                mobile.locator("#landing-history").click()
+                expect(mobile.locator(".history-item")).to_have_count(2)
+                expect(mobile.get_by_text("Legacy player", exact=False)).to_have_count(
+                    0
+                )
+                mobile_context.close()
                 assert not errors, errors
                 print(
                     json.dumps(
@@ -178,6 +258,9 @@ def run(channel, output):
                             "reload_recovery": "ok",
                             "offline_history": "ok",
                             "unranked": "ok",
+                            "phone_and_pc_history": "ok",
+                            "offline_bot_upload": "ok",
+                            "legacy_import_and_account_isolation": "ok",
                             "mobile_ru_en": "ok",
                             "js_errors": errors,
                         }

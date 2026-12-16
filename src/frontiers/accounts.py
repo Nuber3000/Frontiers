@@ -124,6 +124,52 @@ class DeckSyncBody(BaseModel):
     operations: list[SyncOperation] = Field(max_length=10)
 
 
+class MatchHistoryPlayer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=32)
+    faction: str = Field(max_length=24)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value):
+        return label(value, 32)
+
+    @field_validator("faction")
+    @classmethod
+    def known_faction(cls, value):
+        if not FACTIONS.get(value, {}).get("playable"):
+            raise ValueError("Неизвестная фракция.")
+        return value
+
+
+class MatchHistoryRound(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    round: int = Field(strict=True, ge=1, le=3)
+    scores: list[Annotated[int, Field(strict=True, ge=0, le=2**53 - 1)]] = Field(
+        min_length=2, max_length=2
+    )
+
+
+class MatchHistoryEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[0-9a-f]{32}:[01]$", max_length=34)
+    finishedAt: int = Field(strict=True, ge=0, le=8_640_000_000_000_000)
+    outcome: Literal["victory", "defeat", "draw"]
+    players: list[MatchHistoryPlayer] = Field(min_length=2, max_length=2)
+    rounds: list[MatchHistoryRound] = Field(max_length=3)
+    ranked: Literal[False] | None = None
+
+
+class MatchHistorySync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    owner: str = Field(pattern=r"^[0-9a-f]{32}$")
+    entries: list[MatchHistoryEntry] = Field(min_length=1, max_length=10)
+
+
+def match_outcome(winner, side):
+    return "draw" if winner is None else "victory" if winner == side else "defeat"
+
+
 def password_hash(password, salt):
     return hashlib.scrypt(
         password.encode("utf-8"),
@@ -156,6 +202,8 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),digest TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(user_id,digest));
                 CREATE TABLE IF NOT EXISTS results(match_id TEXT PRIMARY KEY,first_id TEXT NOT NULL,second_id TEXT NOT NULL,winner INTEGER);
                 CREATE TABLE IF NOT EXISTS rating_changes(match_id TEXT PRIMARY KEY REFERENCES results(match_id),first_before INTEGER NOT NULL,second_before INTEGER NOT NULL,delta INTEGER NOT NULL,recorded_at INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS match_history(user_id TEXT NOT NULL REFERENCES users(id),id TEXT NOT NULL,finished_at INTEGER NOT NULL,summary TEXT NOT NULL,verified INTEGER NOT NULL,PRIMARY KEY(user_id,id));
+                CREATE INDEX IF NOT EXISTS match_history_order ON match_history(user_id,finished_at DESC,id DESC);
                 CREATE INDEX IF NOT EXISTS result_first ON results(first_id);
                 CREATE INDEX IF NOT EXISTS result_second ON results(second_id);
                 CREATE INDEX IF NOT EXISTS deck_owner ON decks(user_id);
@@ -409,50 +457,144 @@ class Accounts:
             for row in rows
         ]
 
+    def match_history(self, uid):
+        with self.lock:
+            rows = self.db.execute(
+                """SELECT h.summary,r.winner,r.match_id AS rated_id,
+                          CASE WHEN r.first_id=h.user_id THEN c.first_before ELSE c.second_before END AS before,
+                          CASE WHEN r.first_id=h.user_id THEN c.delta ELSE -c.delta END AS delta
+                   FROM match_history h
+                   LEFT JOIN results r ON r.match_id=substr(h.id,1,32)
+                       AND ((r.first_id=h.user_id AND substr(h.id,-1)='0')
+                         OR (r.second_id=h.user_id AND substr(h.id,-1)='1'))
+                   LEFT JOIN rating_changes c ON c.match_id=r.match_id
+                   WHERE h.user_id=? ORDER BY h.finished_at DESC,h.id DESC LIMIT 100""",
+                (uid,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = json.loads(row["summary"])
+            if row["rated_id"]:
+                item["ranked"] = True
+                item["outcome"] = match_outcome(row["winner"], int(item["id"][-1]))
+            if row["delta"] is not None:
+                item["rating"] = {
+                    "before": row["before"],
+                    "after": row["before"] + row["delta"],
+                    "delta": row["delta"],
+                }
+            items.append(item)
+        return items
+
+    def _save_history(self, uid, item, verified):
+        self.db.execute(
+            """INSERT INTO match_history(user_id,id,finished_at,summary,verified) VALUES(?,?,?,?,?)
+               ON CONFLICT(user_id,id) DO UPDATE SET finished_at=excluded.finished_at,
+                   summary=excluded.summary,verified=excluded.verified
+               WHERE excluded.verified=1 AND match_history.verified=0""",
+            (
+                uid,
+                item["id"],
+                item["finishedAt"],
+                json.dumps(item, ensure_ascii=False),
+                verified,
+            ),
+        )
+
+    def _trim_history(self, uid):
+        self.db.execute(
+            """DELETE FROM match_history WHERE user_id=? AND id IN (
+                   SELECT id FROM match_history WHERE user_id=?
+                   ORDER BY finished_at DESC,id DESC LIMIT -1 OFFSET 100)""",
+            (uid, uid),
+        )
+
+    def import_history(self, uid, entries):
+        # Local games and older browser entries are personal notes, never a source of Elo.
+        with self.lock, self.db:
+            for entry in entries:
+                match_id, side = entry.id.split(":")
+                rated = self.db.execute(
+                    "SELECT first_id,second_id FROM results WHERE match_id=?",
+                    (match_id,),
+                ).fetchone()
+                if rated and rated[int(side)] != uid:
+                    continue
+                self._save_history(uid, entry.model_dump(), False)
+            self._trim_history(uid)
+        return self.match_history(uid)
+
     def result(self, room, game):
         try:
-            self._result(room, game)
+            with self.lock, self.db:
+                ids = [seat.account_id for seat in room.seats]
+                if room.ranked and all(ids) and ids[0] != ids[1]:
+                    self._record_rating(ids, game)
+                finished_at = time.time_ns() // 1_000_000
+                for side, uid in enumerate(ids):
+                    if not uid:
+                        continue
+                    order = (side, 1 - side)
+                    self._save_history(
+                        uid,
+                        {
+                            "id": f"{game.match_id}:{side}",
+                            "finishedAt": finished_at,
+                            "ranked": room.ranked,
+                            "outcome": match_outcome(game.winner, side),
+                            "players": [
+                                {
+                                    "name": game.players[i].name,
+                                    "faction": LEADERS[game.players[i].leader][
+                                        "faction"
+                                    ],
+                                }
+                                for i in order
+                            ],
+                            "rounds": [
+                                {
+                                    "round": round["round"],
+                                    "scores": [round["scores"][i] for i in order],
+                                }
+                                for round in game.history
+                            ],
+                        },
+                        True,
+                    )
+                    self._trim_history(uid)
         except sqlite3.Error:
             raise RoomError(
                 "Не удалось сохранить результат. Повторите действие.", 503
             ) from None
 
-    def _result(self, room, game):
-        ids = [seat.account_id for seat in room.seats]
-        if not room.ranked or not all(ids) or ids[0] == ids[1]:
+    def _record_rating(self, ids, game):
+        if self.db.execute(
+            "SELECT 1 FROM results WHERE match_id=?", (game.match_id,)
+        ).fetchone():
             return
-        with self.lock, self.db:
-            if self.db.execute(
-                "SELECT 1 FROM results WHERE match_id=?", (game.match_id,)
-            ).fetchone():
-                return
-            rows = [
-                self.db.execute(
-                    "SELECT rating FROM users WHERE id=?", (uid,)
-                ).fetchone()
-                for uid in ids
-            ]
-            if not all(rows):
-                raise RoomError("Не удалось сохранить результат.", 503)
-            ratings = [row[0] for row in rows]
-            expected = 1 / (
-                1 + 10 ** max(-300, min(300, (ratings[1] - ratings[0]) / 400))
-            )
-            actual = 0.5 if game.winner is None else int(game.winner == 0)
-            delta = round(24 * (actual - expected))
+        rows = [
+            self.db.execute("SELECT rating FROM users WHERE id=?", (uid,)).fetchone()
+            for uid in ids
+        ]
+        if not all(rows):
+            raise RoomError("Не удалось сохранить результат.", 503)
+        ratings = [row[0] for row in rows]
+        expected = 1 / (1 + 10 ** max(-300, min(300, (ratings[1] - ratings[0]) / 400)))
+        actual = 0.5 if game.winner is None else int(game.winner == 0)
+        delta = round(24 * (actual - expected))
+        self.db.execute(
+            "INSERT INTO results VALUES(?,?,?,?)",
+            (game.match_id, *ids, game.winner),
+        )
+        self.db.execute(
+            "INSERT INTO rating_changes VALUES(?,?,?,?,?)",
+            (game.match_id, *ratings, delta, time.time_ns()),
+        )
+        for uid, change in zip(ids, (delta, -delta)):
             self.db.execute(
-                "INSERT INTO results VALUES(?,?,?,?)",
-                (game.match_id, *ids, game.winner),
+                "UPDATE users SET rating=rating+?,games=games+1 WHERE id=?",
+                (change, uid),
             )
-            self.db.execute(
-                "INSERT INTO rating_changes VALUES(?,?,?,?,?)",
-                (game.match_id, *ratings, delta, time.time_ns()),
-            )
-            for uid, change in zip(ids, (delta, -delta)):
-                self.db.execute(
-                    "UPDATE users SET rating=rating+?,games=games+1 WHERE id=?",
-                    (change, uid),
-                )
 
 
 def install_accounts(app, store, guard, secure, game_session, queue):
@@ -489,6 +631,18 @@ def install_accounts(app, store, guard, secure, game_session, queue):
     @app.get("/api/account/rating-history")
     async def rating_history(request: Request):
         return {"results": store.rating_history(current(request, True)["id"])}
+
+    @app.get("/api/account/match-history")
+    async def match_history(request: Request):
+        uid = current(request, True)["id"]
+        return {"account_id": uid, "results": store.match_history(uid)}
+
+    @app.post("/api/account/match-history")
+    async def import_match_history(body: MatchHistorySync, request: Request):
+        uid = current(request, True)["id"]
+        if body.owner != uid:
+            raise RoomError("Аккаунт изменился. Войдите снова для синхронизации.", 409)
+        return {"account_id": uid, "results": store.import_history(uid, body.entries)}
 
     async def authenticate(body, request, response, register):
         guard.check(request.state.source, "auth")
