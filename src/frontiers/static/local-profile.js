@@ -29,6 +29,10 @@ window.FrontiersProfile = function (catalog) {
     return Array.isArray(value) ? value.filter(item => validDeck(item) && typeof item.id === "string"
       && typeof item.name === "string" && item.name.trim().length > 0 && item.name.length <= 40).slice(0, 50) : [];
   }
+  function validRating(value) {
+    return value && [value.before, value.after, value.delta].every(Number.isSafeInteger)
+      && Math.abs(value.delta) <= 24 && value.after === value.before + value.delta;
+  }
   function history() {
     const value = read("history", []);
     return Array.isArray(value) ? value.filter(item => item && typeof item.id === "string"
@@ -41,6 +45,18 @@ window.FrontiersProfile = function (catalog) {
   }
   return {
     decks, history, validateDeck: validDeck,
+    updateRatings(results) {
+      if (!Array.isArray(results) || results.length > 100) return;
+      const byId = new Map(results.filter(value => typeof value?.id === "string" && validRating(value)).map(value => [value.id, value]));
+      let changed = false;
+      const items = history().map(item => {
+        const rating = byId.get(item.id);
+        if (!rating || JSON.stringify(item.rating) === JSON.stringify(rating)) return item;
+        changed = true; return {...item, ranked: true, rating};
+      });
+      if (changed) write("history", items);
+    },
+    ratingOf(item) { return validRating(item.rating) ? item.rating : null; },
     draft(faction) {
       faction = faction || read("lastFaction", "burgundy");
       const item = read("draft." + faction, null);
@@ -71,7 +87,7 @@ window.FrontiersProfile = function (catalog) {
       const id = `${game.match_id}:${state.me}`, items = history();
       if (items.some(item => item.id === id)) return;
       const order = [state.me, 1 - state.me];
-      const record = {id, finishedAt: Date.now(),
+      const record = {id, finishedAt: Date.now(), ranked: state.ranked === true,
         outcome: game.winner === null ? "draw" : game.winner === state.me ? "victory" : "defeat",
         players: order.map(side => ({name: game.players[side].name, faction: game.players[side].faction})),
         rounds: game.history.map(round => ({round: round.round, scores: order.map(side => round.scores[side])}))};

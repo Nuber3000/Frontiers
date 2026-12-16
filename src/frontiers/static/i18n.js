@@ -2,6 +2,10 @@
 
 window.FrontiersI18n = (() => {
   const gameEnglish = Object.freeze({
+  "Рейтинг: {0}": "Rating: {0}",
+  "Рейтинг: {0} · {1} → {2}": "Rating: {0} · {1} → {2}",
+  "Рейтинг: 0 · Нерейтинговый матч": "Rating: 0 · Unranked match",
+  "Рейтинг: изменение недоступно": "Rating: change unavailable",
   "Офлайн-игра": "Offline play",
   "Для сетевой игры нужен интернет.": "An internet connection is required for online play.",
   "Аккаунт изменился. Войдите снова для синхронизации.": "The account has changed. Sign in again to sync.",
