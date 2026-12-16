@@ -155,6 +155,9 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS decks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),digest TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(user_id,digest));
                 CREATE TABLE IF NOT EXISTS results(match_id TEXT PRIMARY KEY,first_id TEXT NOT NULL,second_id TEXT NOT NULL,winner INTEGER);
+                CREATE TABLE IF NOT EXISTS rating_changes(match_id TEXT PRIMARY KEY REFERENCES results(match_id),first_before INTEGER NOT NULL,second_before INTEGER NOT NULL,delta INTEGER NOT NULL,recorded_at INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS result_first ON results(first_id);
+                CREATE INDEX IF NOT EXISTS result_second ON results(second_id);
                 CREATE INDEX IF NOT EXISTS deck_owner ON decks(user_id);
                 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
             """)
@@ -384,6 +387,28 @@ class Accounts:
             )
             return code
 
+    def rating_history(self, uid):
+        # Return only this authenticated player's side, never account IDs or opponents' ratings.
+        with self.lock:
+            rows = self.db.execute(
+                """SELECT r.match_id,0 AS side,c.first_before AS before,c.delta AS delta,c.recorded_at
+                   FROM results r JOIN rating_changes c USING(match_id) WHERE r.first_id=?
+                   UNION ALL
+                   SELECT r.match_id,1 AS side,c.second_before AS before,-c.delta AS delta,c.recorded_at
+                   FROM results r JOIN rating_changes c USING(match_id) WHERE r.second_id=?
+                   ORDER BY recorded_at DESC,match_id DESC LIMIT 100""",
+                (uid, uid),
+            ).fetchall()
+        return [
+            {
+                "id": f"{row['match_id']}:{row['side']}",
+                "before": row["before"],
+                "after": row["before"] + row["delta"],
+                "delta": row["delta"],
+            }
+            for row in rows
+        ]
+
     def result(self, room, game):
         try:
             self._result(room, game)
@@ -418,6 +443,10 @@ class Accounts:
             self.db.execute(
                 "INSERT INTO results VALUES(?,?,?,?)",
                 (game.match_id, *ids, game.winner),
+            )
+            self.db.execute(
+                "INSERT INTO rating_changes VALUES(?,?,?,?,?)",
+                (game.match_id, *ratings, delta, time.time_ns()),
             )
             for uid, change in zip(ids, (delta, -delta)):
                 self.db.execute(
@@ -456,6 +485,10 @@ def install_accounts(app, store, guard, secure, game_session, queue):
     @app.get("/api/account")
     async def account(request: Request):
         return {"user": current(request)}
+
+    @app.get("/api/account/rating-history")
+    async def rating_history(request: Request):
+        return {"results": store.rating_history(current(request, True)["id"])}
 
     async def authenticate(body, request, response, register):
         guard.check(request.state.source, "auth")

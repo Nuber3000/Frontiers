@@ -233,6 +233,87 @@ class AccountTests(unittest.TestCase):
             )
             self.assertEqual(second.get("/api/account").json()["user"]["rating"], 1012)
 
+    def test_rating_history_is_private_persistent_and_exact(self):
+        first = self.register(self.client, "history_first")
+        store = self.app.state.accounts
+        second = store.authenticate("history_second", PASSWORD, True)[1]
+        room = SimpleNamespace(
+            ranked=True,
+            seats=[
+                SimpleNamespace(account_id=first["id"]),
+                SimpleNamespace(account_id=second["id"]),
+            ],
+        )
+        game = SimpleNamespace(match_id="exact-test", winner=0)
+        with store.lock, store.db:
+            store.db.execute("UPDATE users SET rating=1200 WHERE id=?", (first["id"],))
+        store.result(room, game)
+        store.result(room, game)
+        self.assertEqual(
+            self.client.get("/api/account/rating-history").json(),
+            {
+                "results": [
+                    {"id": "exact-test:0", "before": 1200, "after": 1206, "delta": 6}
+                ]
+            },
+        )
+        self.assertEqual(
+            store.rating_history(second["id"]),
+            [{"id": "exact-test:1", "before": 1000, "after": 994, "delta": -6}],
+        )
+        reopened = Accounts(self.path)
+        self.assertEqual(
+            reopened.rating_history(first["id"]), store.rating_history(first["id"])
+        )
+        reopened.db.close()
+        self.assertEqual(store.rating_history("unrelated"), [])
+        self.client.post("/api/account/logout")
+        self.assertEqual(
+            self.client.get("/api/account/rating-history").status_code, 401
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/account/rating-history", json={"delta": 9999}
+            ).status_code,
+            405,
+        )
+
+    def test_rating_extension_preserves_legacy_results_and_rolls_back(self):
+        store = self.app.state.accounts
+        first = store.authenticate("old_first", PASSWORD, True)[1]
+        second = store.authenticate("old_second", PASSWORD, True)[1]
+        ids = [first["id"], second["id"]]
+        with store.lock, store.db:
+            store.db.execute("DROP TABLE rating_changes")
+            store.db.execute("INSERT INTO results VALUES(?,?,?,?)", ("legacy", *ids, 0))
+        upgraded = Accounts(self.path)
+        self.assertEqual(upgraded.rating_history(ids[0]), [])
+        self.assertEqual(
+            upgraded.db.execute("SELECT count(*) FROM results").fetchone()[0], 1
+        )
+        room = SimpleNamespace(
+            ranked=True, seats=[SimpleNamespace(account_id=uid) for uid in ids]
+        )
+        with upgraded.db:
+            upgraded.db.execute(
+                "CREATE TRIGGER fail_rating BEFORE INSERT ON rating_changes BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+            )
+        with self.assertRaises(RoomError):
+            upgraded.result(room, SimpleNamespace(match_id="rollback", winner=0))
+        self.assertEqual(
+            upgraded.db.execute("SELECT count(*) FROM results").fetchone()[0], 1
+        )
+        self.assertEqual(
+            [row[0] for row in upgraded.db.execute("SELECT rating FROM users")],
+            [1000, 1000],
+        )
+        with upgraded.db:
+            upgraded.db.execute("DROP TRIGGER fail_rating")
+        upgraded.result(room, SimpleNamespace(match_id="draw", winner=None))
+        self.assertEqual(upgraded.rating_history(ids[0])[0]["delta"], 0)
+        self.assertEqual(upgraded.rating_history(ids[1])[0]["delta"], 0)
+        upgraded.db.close()
+
     def test_sql_looking_name_is_stored_as_literal_data(self):
         self.register(self.client, "literal")
         name = "x'; DROP TABLE users;--"

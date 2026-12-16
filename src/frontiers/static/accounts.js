@@ -2,6 +2,7 @@
 window.FrontiersAccounts = (() => {
   let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
+  let historyRequest = null;
   let authEvents = null;
   function closeAuth() { document.getElementById("account-auth-dialog").close(); }
   function chooseGuest() {
@@ -60,6 +61,17 @@ window.FrontiersAccounts = (() => {
       } catch (error) { if (error.status && error.status < 500) throw error; }
     }
     renderAccountButton();
+    window.dispatchEvent(new Event("frontiers:account-updated"));
+  }
+  function refreshHistory() {
+    if (!user || !navigator.onLine) return Promise.resolve();
+    if (historyRequest) return historyRequest;
+    historyRequest = (async () => {
+      const owner = user.id;
+      const reply = await call("/api/account/rating-history", undefined, AbortSignal.timeout(4000));
+      if (user?.id === owner) local.updateRatings(reply.results);
+    })().finally(() => { historyRequest = null; });
+    return historyRequest;
   }
   function syncLabel() {
     if (!user || !syncStore) return "";
@@ -205,7 +217,7 @@ window.FrontiersAccounts = (() => {
   return {
     get user() { return user; }, show, share, importLink, offerOnEntry,
     localize: renderAccountButton,
-    syncLabel,
+    syncLabel, refreshHistory,
     async attach(profile, api, showInfo, toast, source) {
       catalog = source;
       local = profile; call = api; open = showInfo; notify = toast;
@@ -220,6 +232,8 @@ window.FrontiersAccounts = (() => {
       renderAccountButton();
       window.addEventListener("online", renderAccountButton); window.addEventListener("offline", renderAccountButton);
       if (!user) return profile;
+      refreshHistory().catch(() => {});
+      window.addEventListener("online", () => { refresh().catch(() => {}); refreshHistory().catch(() => {}); });
       syncStore = await window.FrontiersDeckSync.create(user, call, local.validateDeck, notify);
       if (navigator.onLine) {
         if (!syncStore.decks().length) await syncStore.sync(); else syncStore.sync().catch(() => {});
@@ -228,7 +242,10 @@ window.FrontiersAccounts = (() => {
         record(state) {
           profile.record(state);
           if (state.game?.phase === "finished" && !results.has(state.game.match_id)) {
-            results.add(state.game.match_id); refresh().catch(error => notify(error.message));
+            results.add(state.game.match_id);
+            refresh().catch(error => notify(error.message));
+            // An earlier history read may have started before this result was saved.
+            (historyRequest ? historyRequest.catch(() => {}).then(refreshHistory) : refreshHistory()).catch(() => {});
           }
         }};
     },

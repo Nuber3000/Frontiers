@@ -212,6 +212,16 @@
     leader = item.leader; deck = [...item.cards]; activeSavedDeck = item.id || null;
     deckChanged();
   }
+  function ratingText(match) {
+    const rating = profile.ratingOf(match);
+    if (rating) return t("Рейтинг: {0} · {1} → {2}", rating.delta > 0 ? `+${rating.delta}` : rating.delta < 0 ? `−${Math.abs(rating.delta)}` : "0", rating.before, rating.after);
+    return match.ranked === false ? t("Рейтинг: 0 · Нерейтинговый матч") : t("Рейтинг: изменение недоступно");
+  }
+  function renderLobbyRating() {
+    const user = window.FrontiersAccounts.user;
+    $("lobby-rating").hidden = !user || !!state?.tutorial_deck;
+    $("lobby-rating").textContent = user ? t("Рейтинг: {0}", user.rating) : "";
+  }
   function showMatchHistory() {
     const content = node("section", "profile-dialog match-history");
     content.append(node("h2", "", t("История матчей")), node("p", "muted", t("Последние 100 завершённых матчей в этом браузере. Очистка данных сайта удалит историю и сохранённые колоды.")));
@@ -225,9 +235,24 @@
       const scores = node("div", "history-scores");
       for (const round of match.rounds) scores.append(node("span", "", t("Раунд {0}: {1} : {2}", round.round, round.scores[0], round.scores[1])));
       if (!match.rounds.length) scores.append(node("span", "", t("Матч завершился до окончания первого раунда.")));
-      item.append(scores); content.append(item);
+      const rating = profile.ratingOf(match);
+      const ratingLabel = node("p", `history-rating ${rating?.delta > 0 ? "rating-gain" : rating?.delta < 0 ? "rating-loss" : ""}`, ratingText(match));
+      ratingLabel.dataset.matchId = match.id;
+      item.append(scores, ratingLabel); content.append(item);
     }
     showInfo(content);
+    window.FrontiersAccounts.refreshHistory().then(() => {
+      if (!content.isConnected) return;
+      const updated = new Map(profile.history().map(match => [match.id, match]));
+      for (const label of content.querySelectorAll(".history-rating")) {
+        const match = updated.get(label.dataset.matchId);
+        if (!match) continue;
+        const rating = profile.ratingOf(match);
+        label.textContent = ratingText(match);
+        label.classList.toggle("rating-gain", rating?.delta > 0);
+        label.classList.toggle("rating-loss", rating?.delta < 0);
+      }
+    }).catch(() => {});
   }
   function showSavedDecks() {
     const content = node("section", "profile-dialog saved-decks");
@@ -925,6 +950,7 @@
     renderResult();
   }
   function renderLobby() {
+    renderLobbyRating();
     const mine = state.seats[state.me];
     const locked = mine.ready || busy;
     const faction = factionKey(), info = factionInfo();
@@ -2017,6 +2043,7 @@
   window.addEventListener("frontiers:decks-updated", () => {
     if (state && !state.game && !busy) renderLobby();
   });
+  window.addEventListener("frontiers:account-updated", renderLobbyRating);
   function refreshLanguage() {
     window.FrontiersAccounts.localize();
     window.FrontiersRoomCounter.localize();

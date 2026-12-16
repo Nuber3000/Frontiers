@@ -23,7 +23,7 @@ body.in-lobby { height: 100dvh; min-height: 0; overflow: hidden; }
 .faction-heading { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; text-align: center; gap: 18px; padding: 2px 0 12px; }
 .faction-heading h1 { margin: 1px 0 7px; font: clamp(24px, 2.3vw, 38px)/1.15 Georgia,serif; letter-spacing: 0; }
 .faction-heading .eyebrow { font-size: 9px; margin-bottom: 5px; letter-spacing: 4px; }
-.faction-heading p:last-child { margin: 0; font: 13px Georgia,serif; color: #a79775; }
+.faction-heading #faction-description { margin: 0; font: 13px Georgia,serif; color: #a79775; }
 .faction-crest { display: grid; place-items: center; width: 53px; height: 65px; font: 37px Georgia,serif; color: #e9d4a3; border: 1px solid #b18d50; border-radius: 3px 3px 45% 45%; background: repeating-linear-gradient(45deg, #2a466555 0 2px, transparent 2px 5px), #142e48; box-shadow: 0 0 0 4px #0c1011, 0 0 0 5px #53452e; }
 .in-lobby .card-library { grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0; background: none; border: 0; }
 .in-lobby .collection-panel { grid-column: 1; }
@@ -92,7 +92,7 @@ body.in-lobby { height: 100dvh; min-height: 0; overflow: hidden; }
   .faction-heading { padding-bottom: 0; }
   .faction-heading .eyebrow { display: none; }
   .faction-heading h1 { font-size: 26px; }
-  .faction-heading p:last-child { font-size: 11px; }
+  .faction-heading #faction-description { font-size: 11px; }
   .faction-crest { width: 38px; height: 45px; font-size: 27px; }
   .in-lobby .leader-description { font-size: 10px; margin-block: 7px; }
   .deck-stats { gap: 4px; margin-bottom: 7px; }
@@ -128,7 +128,7 @@ body.in-lobby { height: 100dvh; min-height: 0; overflow: hidden; }
   .in-room .toolbar-actions button { padding: 5px; font-size: 10px; }
   .faction-heading { gap: 10px; }
   .faction-heading h1 { font-size: 22px; }
-  .faction-heading p:last-child { font-size: 11px; }
+  .faction-heading #faction-description { font-size: 11px; }
   .faction-heading .eyebrow { display: none; }
   .faction-crest { width: 34px; height: 44px; flex-shrink: 0; font-size: 25px; }
   .in-lobby .commander-panel { grid-row: 2; grid-column: 1 / -1; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 15px; align-items: center; text-align: left; padding-block: 8px 15px; border-bottom: 1px solid #4c412b; }
