@@ -72,8 +72,8 @@ ABOUT_CONTENT = (
     section("Карточные дуэли прямо в браузере", "Card duels in your browser",
             ("Frontiers — бесплатная стратегическая карточная игра для двух игроков. Выберите фракцию и лидера, соберите колоду и побеждайте в раундах, сохраняя карты для решающего хода.",
              "Frontiers is a free strategy card game for two players. Choose a faction and leader, build a deck and win rounds while saving cards for the decisive play."),
-            ("Игра запускается на компьютере и телефоне без установки и создания аккаунта. Для начала достаточно ввести имя. Колоды и история матчей сохраняются в этом браузере.",
-             "Play on a computer or phone without installing anything or creating an account. Enter a name to get started. Decks and match history are saved in this browser."))
+            ("Игра запускается на компьютере и телефоне без установки и создания аккаунта. Для начала достаточно ввести имя. Без входа колоды и история сохраняются в этом браузере. В аккаунте они доступны и на других устройствах.",
+             "Play on a computer or phone without installing anything or creating an account. Enter a name to get started. As a guest, decks and match history stay in this browser. Sign in to access them on other devices."))
     + section("Играйте с другом, соперником или ботом", "Play with a friend, an opponent or a bot",
               ("Создайте комнату и отправьте другу ссылку-приглашение. Или нажмите «Найти соперника», чтобы встать в очередь на матч с другим игроком.",
                "Create a room and send a friend an invitation link. Or choose Find opponent to join the queue for a match with another player."),
@@ -142,8 +142,8 @@ GUIDE_CONTENT = (
               ("Изучайте карты перед розыгрышем: шпион усиливает сторону соперника, погода затрагивает обоих игроков, а Казнь может уничтожить ваши собственные отряды. Сильные герои защищены от многих эффектов, но их тоже важно играть вовремя.",
                "Read cards before playing them: a spy adds strength to the opponent, weather affects both players, and Scorch can destroy your own units. Powerful heroes resist many effects, but timing still matters."))
     + section("5. Настройте свою колоду", "5. Customize your deck",
-              ("Сначала попробуйте готовые колоды разных фракций. Затем меняйте по несколько карт и проверяйте результат в игре с ботом. Сохраняйте понравившиеся составы в «Мои колоды». Сохранённые колоды и история привязаны к текущему браузеру и удаляются при очистке данных сайта.",
-               "Start by trying preset decks from different factions. Then change a few cards at a time and test them against a bot. Save favorites in My decks. Saved decks and history belong to the current browser and are removed if you clear site data."))
+              ("Сначала попробуйте готовые колоды разных фракций. Затем меняйте по несколько карт и проверяйте результат в игре с ботом. Сохраняйте понравившиеся составы в «Мои колоды». Войдите в аккаунт, чтобы видеть колоды и историю на других устройствах. Гостевые данные хранятся в браузере.",
+               "Start by trying preset decks from different factions. Then change a few cards at a time and test them against a bot. Save favorites in My decks. Sign in to access decks and history on other devices. Guest data stays in this browser."))
 )
 
 ABOUT_TITLE = copy("Об игре Frontiers — карточные дуэли в браузере", "About Frontiers — Card Duels in Your Browser")

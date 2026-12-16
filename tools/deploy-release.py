@@ -428,7 +428,7 @@ def main():
         data = [mount for mount in new["Mounts"] if mount["Destination"] == "/data"]
         if len(data) != 1 or not data[0]["RW"]:
             raise RuntimeError("Persistent storage is not mounted read/write")
-        code = "import os,sqlite3;assert os.environ['FRONTIERS_DATA_DIR']=='/data';c=sqlite3.connect('/data/accounts.sqlite3');assert c.execute('PRAGMA user_version').fetchone()[0]==1;assert c.execute(\"SELECT count(*) FROM sqlite_master WHERE name IN ('users','decks','results','rating_changes')\").fetchone()[0]==4;c.close();print('ok')"
+        code = "import os,sqlite3;assert os.environ['FRONTIERS_DATA_DIR']=='/data';c=sqlite3.connect('/data/accounts.sqlite3');assert c.execute('PRAGMA user_version').fetchone()[0]==1;assert c.execute(\"SELECT count(*) FROM sqlite_master WHERE name IN ('users','decks','results','rating_changes','match_history')\").fetchone()[0]==5;c.close();print('ok')"
         compose("exec", "-T", "app", "python", "-c", code)
         report["data_mount"] = {
             "type": data[0]["Type"],

@@ -2,7 +2,7 @@
 window.FrontiersAccounts = (() => {
   let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
-  let historyRequest = null;
+  let historyRequest = null, historyStore = null;
   let authEvents = null;
   function closeAuth() { document.getElementById("account-auth-dialog").close(); }
   function chooseGuest() {
@@ -63,15 +63,30 @@ window.FrontiersAccounts = (() => {
     renderAccountButton();
     window.dispatchEvent(new Event("frontiers:account-updated"));
   }
-  function refreshHistory() {
-    if (!user || !navigator.onLine) return Promise.resolve();
-    if (historyRequest) return historyRequest;
+  function emitHistory() { window.dispatchEvent(new Event("frontiers:history-updated")); }
+  function refreshHistory(fresh = false) {
+    if (!user || !historyStore || !navigator.onLine) return Promise.resolve();
+    if (historyRequest) return fresh ? historyRequest.catch(() => {}).then(() => refreshHistory()) : historyRequest;
+    const owner = user.id;
     historyRequest = (async () => {
-      const owner = user.id;
-      const reply = await call("/api/account/rating-history", undefined, AbortSignal.timeout(4000));
-      if (user?.id === owner) local.updateRatings(reply.results);
-    })().finally(() => { historyRequest = null; });
+      for (let batch = 0; batch < 10; batch++) {
+        const entries = historyStore.batch();
+        if (!entries.length && batch > 0) break;
+        const reply = await call("/api/account/match-history",
+          entries.length ? {owner, entries} : undefined, AbortSignal.timeout(4000));
+        if (user?.id !== owner || reply.account_id !== owner) return;
+        historyStore.merge(reply.results, entries);
+        if (!entries.length) break;
+      }
+    })().finally(() => { historyRequest = null; emitHistory(); });
     return historyRequest;
+  }
+  async function importLocalHistory() {
+    const items = historyStore?.importCandidates() || [];
+    if (!items.length) return;
+    historyStore.importLocal(items);
+    emitHistory();
+    await refreshHistory(true);
   }
   function syncLabel() {
     if (!user || !syncStore) return "";
@@ -217,7 +232,9 @@ window.FrontiersAccounts = (() => {
   return {
     get user() { return user; }, show, share, importLink, offerOnEntry,
     localize: renderAccountButton,
-    syncLabel, refreshHistory,
+    syncLabel, refreshHistory, importLocalHistory,
+    hasLocalHistory: () => !!historyStore?.importCandidates().length,
+    pendingHistory: () => historyStore?.pendingCount() || 0,
     async attach(profile, api, showInfo, toast, source) {
       catalog = source;
       local = profile; call = api; open = showInfo; notify = toast;
@@ -232,21 +249,24 @@ window.FrontiersAccounts = (() => {
       renderAccountButton();
       window.addEventListener("online", renderAccountButton); window.addEventListener("offline", renderAccountButton);
       if (!user) return profile;
-      refreshHistory().catch(() => {});
-      window.addEventListener("online", () => { refresh().catch(() => {}); refreshHistory().catch(() => {}); });
+      historyStore = profile.accountHistory(user.id);
+      const initialHistory = refreshHistory().catch(() => {});
+      const refreshAccount = () => { refresh().catch(() => {}); refreshHistory().catch(() => {}); };
+      window.addEventListener("online", refreshAccount);
+      window.addEventListener("focus", refreshAccount);
       syncStore = await window.FrontiersDeckSync.create(user, call, local.validateDeck, notify);
       if (navigator.onLine) {
         if (!syncStore.decks().length) await syncStore.sync(); else syncStore.sync().catch(() => {});
       }
+      await initialHistory;
       return {...profile, decks: syncStore.decks, saveDeck: save, deleteDeck: syncStore.deleteDeck,
-        record(state) {
-          profile.record(state);
-          if (state.game?.phase === "finished" && !results.has(state.game.match_id)) {
-            results.add(state.game.match_id);
-            refresh().catch(error => notify(error.message));
-            // An earlier history read may have started before this result was saved.
-            (historyRequest ? historyRequest.catch(() => {}).then(refreshHistory) : refreshHistory()).catch(() => {});
-          }
+        history: historyStore.history,
+        record(state, localGame) {
+          if (state.game?.phase !== "finished" || results.has(state.game.match_id)) return;
+          if (localGame) historyStore.record(state);
+          results.add(state.game.match_id);
+          refresh().catch(error => notify(error.message));
+          refreshHistory(true).catch(() => {});
         }};
     },
   };

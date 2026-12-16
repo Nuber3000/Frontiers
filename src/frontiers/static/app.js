@@ -224,9 +224,40 @@
   }
   function showMatchHistory() {
     const content = node("section", "profile-dialog match-history");
-    content.append(node("h2", "", t("История матчей")), node("p", "muted", t("Последние 100 завершённых матчей в этом браузере. Очистка данных сайта удалит историю и сохранённые колоды.")));
+    const accounts = window.FrontiersAccounts;
+    content.append(node("h2", "", t("История матчей")), node("p", "muted", t(accounts.user
+      ? "Последние 100 матчей аккаунта. История обновляется на всех устройствах после входа."
+      : "Последние 100 матчей на этом устройстве. Войдите в аккаунт для синхронизации.")));
+    const migrate = button(t("Перенести историю устройства"), async () => {
+      if (!confirm(t("Скопировать записи этого устройства в аккаунт «{0}»? Они могут включать игры без входа.", accounts.user.username))) return;
+      migrate.disabled = true;
+      try { await accounts.importLocalHistory(); }
+      catch (error) { toast(error.message); }
+      finally { migrate.disabled = false; }
+    });
+    migrate.id = "import-match-history";
+    const pending = node("p", "muted small"), list = node("div", "match-history-list");
+    content.append(migrate, pending, list);
+    function renderHistory() {
+      migrate.hidden = !accounts.hasLocalHistory();
+      const count = accounts.pendingHistory();
+      pending.hidden = !count;
+      pending.textContent = t("Ожидают синхронизации: {0}.", count);
+      renderHistoryItems(list);
+    }
+    renderHistory();
+    showInfo(content);
+    const subscription = new AbortController();
+    $("info-dialog").addEventListener("close", () => subscription.abort(), {once: true});
+    window.addEventListener("frontiers:history-updated", () => {
+      if (content.isConnected && $("info-dialog").open) renderHistory(); else subscription.abort();
+    }, {signal: subscription.signal});
+    accounts.refreshHistory().catch(() => {});
+  }
+  function renderHistoryItems(list) {
+    list.replaceChildren();
     const items = profile.history();
-    if (!items.length) content.append(node("p", "", t("Завершённых матчей пока нет.")));
+    if (!items.length) list.append(node("p", "", t("Завершённых матчей пока нет.")));
     for (const match of items) {
       const item = node("article", `history-item ${match.outcome}`);
       item.append(node("h3", "", {victory: t("Победа"), defeat: t("Поражение"), draw: t("Ничья")}[match.outcome]),
@@ -238,21 +269,8 @@
       const rating = profile.ratingOf(match);
       const ratingLabel = node("p", `history-rating ${rating?.delta > 0 ? "rating-gain" : rating?.delta < 0 ? "rating-loss" : ""}`, ratingText(match));
       ratingLabel.dataset.matchId = match.id;
-      item.append(scores, ratingLabel); content.append(item);
+      item.append(scores, ratingLabel); list.append(item);
     }
-    showInfo(content);
-    window.FrontiersAccounts.refreshHistory().then(() => {
-      if (!content.isConnected) return;
-      const updated = new Map(profile.history().map(match => [match.id, match]));
-      for (const label of content.querySelectorAll(".history-rating")) {
-        const match = updated.get(label.dataset.matchId);
-        if (!match) continue;
-        const rating = profile.ratingOf(match);
-        label.textContent = ratingText(match);
-        label.classList.toggle("rating-gain", rating?.delta > 0);
-        label.classList.toggle("rating-loss", rating?.delta < 0);
-      }
-    }).catch(() => {});
   }
   function showSavedDecks() {
     const content = node("section", "profile-dialog saved-decks");
@@ -474,7 +492,7 @@
       audio.observe(freshRoom ? null : previous, next);
       weatherEffects.observe(freshRoom ? null : previous, next);
     }
-    if (!next.tutorial) locally(() => profile.record(next));
+    if (!next.tutorial) locally(() => profile.record(next, !!localWorker));
     document.body.dataset.revision = String(next.revision);
     document.body.dataset.gameVersion = String(next.game?.version ?? -1);
     if (state.game && !state.game.players[state.me].hand.some((card) => card.id === selected)) selected = null;

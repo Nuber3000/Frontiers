@@ -33,29 +33,85 @@ window.FrontiersProfile = function (catalog) {
     return value && [value.before, value.after, value.delta].every(Number.isSafeInteger)
       && Math.abs(value.delta) <= 24 && value.after === value.before + value.delta;
   }
-  function history() {
-    const value = read("history", []);
+  function validHistory(value) {
     return Array.isArray(value) ? value.filter(item => item && typeof item.id === "string"
       && Number.isFinite(item.finishedAt) && ["victory", "defeat", "draw"].includes(item.outcome)
       && Array.isArray(item.players) && item.players.length === 2
       && item.players.every(player => typeof player?.name === "string" && player.name.length <= 32 && catalog.factions[player.faction])
       && Array.isArray(item.rounds) && item.rounds.length <= 3
-      && item.rounds.every(round => Number.isInteger(round.round) && Array.isArray(round.scores) && round.scores.length === 2
+      && item.rounds.every(round => Number.isInteger(round?.round) && Array.isArray(round.scores) && round.scores.length === 2
         && round.scores.every(score => Number.isSafeInteger(score) && score >= 0))).slice(0, 100) : [];
   }
+  function history() { return validHistory(read("history", [])); }
+  function summary(state) {
+    const game = state.game;
+    if (game?.phase !== "finished" || !game.match_id) return null;
+    const order = [state.me, 1 - state.me];
+    return {id: game.match_id + ":" + state.me, finishedAt: Date.now(), ranked: state.ranked === true,
+      outcome: game.winner === null ? "draw" : game.winner === state.me ? "victory" : "defeat",
+      players: order.map(side => ({name: game.players[side].name, faction: game.players[side].faction})),
+      rounds: game.history.map(round => ({round: round.round, scores: order.map(side => round.scores[side])}))};
+  }
+  function sorted(items) {
+    return [...new Map(items.map(item => [item.id, item])).values()]
+      .sort((a, b) => b.finishedAt - a.finishedAt || b.id.localeCompare(a.id)).slice(0, 100);
+  }
+  function uploadable(item) {
+    return /^[0-9a-f]{32}:[01]$/.test(item.id) && Number.isSafeInteger(item.finishedAt)
+      && item.finishedAt >= 0 && item.finishedAt <= 8.64e15
+      && item.players.every(player => catalog.factions[player.faction]?.playable
+        && player.name.trim().length > 0 && !/[<>\\\p{C}]/u.test(player.name))
+      && item.rounds.every(round => round.round >= 1 && round.round <= 3);
+  }
+  function accountHistory(owner) {
+    const key = "history.account." + owner;
+    function cached() {
+      const value = read(key, {});
+      return {items: validHistory(value.items), pending: validHistory(value.pending).filter(uploadable),
+        imported: Array.isArray(value.imported) ? value.imported.slice(0, 100) : []};
+    }
+    function entries() {
+      const value = cached();
+      return sorted([...value.pending, ...value.items]);
+    }
+    function queue(items, importing = false) {
+      const value = cached(), known = new Set(value.items.map(item => item.id));
+      const next = items.filter(item => uploadable(item) && !known.has(item.id));
+      value.pending = sorted([...value.pending, ...next]);
+      if (importing) value.imported = [...new Set([...items.map(item => item.id), ...value.imported])].slice(0, 100);
+      write(key, value);
+    }
+    return {
+      history: entries,
+      record(state) {
+        const item = summary(state);
+        if (item && !entries().some(match => match.id === item.id)) queue([item]);
+      },
+      importCandidates() {
+        const value = cached();
+        const known = new Set([...value.imported, ...value.items.map(item => item.id), ...value.pending.map(item => item.id)]);
+        return history().filter(item => uploadable(item) && !known.has(item.id));
+      },
+      importLocal(items) { queue(items, true); },
+      pendingCount() { return cached().pending.length; },
+      batch() {
+        return cached().pending.slice(0, 10).map(({id, finishedAt, outcome, players, rounds, ranked}) => ({
+          id, finishedAt, outcome,
+          players: players.map(({name, faction}) => ({name, faction})),
+          rounds: rounds.map(({round, scores}) => ({round, scores})),
+          ranked: ranked === false ? false : null,
+        }));
+      },
+      merge(results, sent) {
+        if (!Array.isArray(results) || results.length > 100 || validHistory(results).length !== results.length)
+          throw new Error("Invalid match history");
+        const value = cached(), saved = new Set(sent.map(item => item.id));
+        write(key, {...value, items: sorted(results), pending: value.pending.filter(item => !saved.has(item.id))});
+      },
+    };
+  }
   return {
-    decks, history, validateDeck: validDeck,
-    updateRatings(results) {
-      if (!Array.isArray(results) || results.length > 100) return;
-      const byId = new Map(results.filter(value => typeof value?.id === "string" && validRating(value)).map(value => [value.id, value]));
-      let changed = false;
-      const items = history().map(item => {
-        const rating = byId.get(item.id);
-        if (!rating || JSON.stringify(item.rating) === JSON.stringify(rating)) return item;
-        changed = true; return {...item, ranked: true, rating};
-      });
-      if (changed) write("history", items);
-    },
+    decks, history, accountHistory, validateDeck: validDeck,
     ratingOf(item) { return validRating(item.rating) ? item.rating : null; },
     draft(faction) {
       faction = faction || read("lastFaction", "burgundy");
@@ -82,16 +138,9 @@ window.FrontiersProfile = function (catalog) {
     },
     deleteDeck(id) { write("decks", decks().filter(deck => deck.id !== id)); },
     record(state) {
-      const game = state.game;
-      if (game?.phase !== "finished" || !game.match_id) return;
-      const id = `${game.match_id}:${state.me}`, items = history();
-      if (items.some(item => item.id === id)) return;
-      const order = [state.me, 1 - state.me];
-      const record = {id, finishedAt: Date.now(), ranked: state.ranked === true,
-        outcome: game.winner === null ? "draw" : game.winner === state.me ? "victory" : "defeat",
-        players: order.map(side => ({name: game.players[side].name, faction: game.players[side].faction})),
-        rounds: game.history.map(round => ({round: round.round, scores: order.map(side => round.scores[side])}))};
-      write("history", [record, ...items].slice(0, 100));
+      const item = summary(state), items = history();
+      if (!item || items.some(match => match.id === item.id)) return;
+      write("history", [item, ...items].slice(0, 100));
     },
   };
 };
