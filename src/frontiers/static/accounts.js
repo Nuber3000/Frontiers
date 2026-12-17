@@ -2,7 +2,7 @@
 window.FrontiersAccounts = (() => {
   let user = null, call, open, notify, local, catalog, syncStore = null;
   const results = new Set();
-  let historyRequest = null, historyStore = null;
+  let historyRequest = null, historyStore = null, legacyMigrated = false;
   let authEvents = null;
   function closeAuth() { document.getElementById("account-auth-dialog").close(); }
   function chooseGuest() {
@@ -69,24 +69,21 @@ window.FrontiersAccounts = (() => {
     if (historyRequest) return fresh ? historyRequest.catch(() => {}).then(() => refreshHistory()) : historyRequest;
     const owner = user.id;
     historyRequest = (async () => {
-      for (let batch = 0; batch < 10; batch++) {
+      // Allow the initial account read plus up to ten upload batches.
+      for (let batch = 0; batch <= 10; batch++) {
         const entries = historyStore.batch();
-        if (!entries.length && batch > 0) break;
         const reply = await call("/api/account/match-history",
           entries.length ? {owner, entries} : undefined, AbortSignal.timeout(4000));
         if (user?.id !== owner || reply.account_id !== owner) return;
         historyStore.merge(reply.results, entries);
-        if (!entries.length) break;
+        if (!legacyMigrated) {
+          await historyStore.migrateLegacy();
+          legacyMigrated = true;
+        }
+        if (!historyStore.pendingCount()) break;
       }
     })().finally(() => { historyRequest = null; emitHistory(); });
     return historyRequest;
-  }
-  async function importLocalHistory() {
-    const items = historyStore?.importCandidates() || [];
-    if (!items.length) return;
-    historyStore.importLocal(items);
-    emitHistory();
-    await refreshHistory(true);
   }
   function syncLabel() {
     if (!user || !syncStore) return "";
@@ -232,8 +229,7 @@ window.FrontiersAccounts = (() => {
   return {
     get user() { return user; }, show, share, importLink, offerOnEntry,
     localize: renderAccountButton,
-    syncLabel, refreshHistory, importLocalHistory,
-    hasLocalHistory: () => !!historyStore?.importCandidates().length,
+    syncLabel, refreshHistory,
     pendingHistory: () => historyStore?.pendingCount() || 0,
     async attach(profile, api, showInfo, toast, source) {
       catalog = source;

@@ -4,8 +4,6 @@ window.FrontiersI18n = (() => {
   const gameEnglish = Object.freeze({
   "Последние 100 матчей аккаунта. История обновляется на всех устройствах после входа.": "The last 100 account matches. Sign in to see the same history on all your devices.",
   "Последние 100 матчей на этом устройстве. Войдите в аккаунт для синхронизации.": "The last 100 matches on this device. Sign in to sync across devices.",
-  "Перенести историю устройства": "Import device history",
-  "Скопировать записи этого устройства в аккаунт «{0}»? Они могут включать игры без входа.": "Copy the match records on this device to account “{0}”? They may include matches played while signed out.",
   "Ожидают синхронизации: {0}.": "Waiting to sync: {0}.",
   "Рейтинг: {0}": "Rating: {0}",
   "Рейтинг: {0} · {1} → {2}": "Rating: {0} · {1} → {2}",
