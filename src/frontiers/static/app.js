@@ -228,18 +228,9 @@
     content.append(node("h2", "", t("История матчей")), node("p", "muted", t(accounts.user
       ? "Последние 100 матчей аккаунта. История обновляется на всех устройствах после входа."
       : "Последние 100 матчей на этом устройстве. Войдите в аккаунт для синхронизации.")));
-    const migrate = button(t("Перенести историю устройства"), async () => {
-      if (!confirm(t("Скопировать записи этого устройства в аккаунт «{0}»? Они могут включать игры без входа.", accounts.user.username))) return;
-      migrate.disabled = true;
-      try { await accounts.importLocalHistory(); }
-      catch (error) { toast(error.message); }
-      finally { migrate.disabled = false; }
-    });
-    migrate.id = "import-match-history";
     const pending = node("p", "muted small"), list = node("div", "match-history-list");
-    content.append(migrate, pending, list);
+    content.append(pending, list);
     function renderHistory() {
-      migrate.hidden = !accounts.hasLocalHistory();
       const count = accounts.pendingHistory();
       pending.hidden = !count;
       pending.textContent = t("Ожидают синхронизации: {0}.", count);
@@ -1831,6 +1822,7 @@
   let matchSearch = null;
 
   function disableEntry(disabled) {
+    $("landing-history").disabled = !profile;
     $("tutorial-offer-start").disabled = $("tutorial-button").disabled = $("create-room").disabled = $("join-room").disabled = $("play-bot").disabled = disabled || !!matchSearch;
     $("player-name").disabled = !!matchSearch;
     $("find-match").disabled = disabled || !!matchSearch?.cancelling;

@@ -187,27 +187,66 @@ def run(channel, output):
                 mobile = mobile_context.new_page()
                 mobile.on("dialog", lambda dialog: dialog.accept())
                 mobile.on("pageerror", lambda error: errors.append(str(error)))
+                mobile.goto(origin + "/ru/")
+                prior_owner = (
+                    contexts[1]
+                    .request.get(origin + "/api/account")
+                    .json()["user"]["id"]
+                )
+                old_match = {
+                    "id": "b" * 32 + ":0",
+                    "finishedAt": int(time.time() * 1000) - 172800000,
+                    "outcome": "draw",
+                    "players": [
+                        {"name": "Previously imported", "faction": "burgundy"},
+                        {"name": "Opponent", "faction": "burgundy"},
+                    ],
+                    "rounds": [],
+                }
+                imported = contexts[1].request.post(
+                    origin + "/api/account/match-history",
+                    data={"owner": prior_owner, "entries": [old_match]},
+                )
+                assert imported.ok, imported.text()
+                mobile.evaluate(
+                    """({owner, oldMatch}) => {
+                  const prefix = 'frontiers.profile.v1.';
+                  localStorage.setItem(prefix + 'history.account.' + owner, JSON.stringify({imported: [oldMatch.id]}));
+                  localStorage.setItem(prefix + 'history', JSON.stringify([oldMatch, {
+                    id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0',finishedAt:Date.now()-86400000,outcome:'draw',
+                    players:[{name:'Legacy player',faction:'burgundy'},{name:'Legacy opponent',faction:'burgundy'}],rounds:[]
+                  }]));
+                }""",
+                    {"owner": prior_owner, "oldMatch": old_match},
+                )
+
+                # Block the first upload to exercise recovery after restarting the app.
+                def interrupt_upload(route):
+                    if route.request.method == "POST":
+                        route.abort()
+                    else:
+                        route.continue_()
+
+                mobile.route("**/api/account/match-history", interrupt_upload)
                 login = mobile_context.request.post(
                     origin + "/api/account/login",
                     data={"username": "rating_0", "password": "test password 123"},
                 )
                 assert login.status == 200, login.text()
-                mobile.goto(origin + "/ru/")
+                mobile.reload()
                 mobile.locator("#landing-history").click()
-                expect(mobile.locator(".history-item")).to_have_count(2)
-                expect(mobile.locator(".history-rating").last).to_have_text(
+                expect(mobile.locator(".history-item")).to_have_count(3)
+                expect(mobile.get_by_text("Ожидают синхронизации: 1.")).to_be_visible()
+                expect(mobile.locator("#import-match-history")).to_have_count(0)
+                mobile.unroute("**/api/account/match-history", interrupt_upload)
+                mobile.reload()
+                mobile.locator("#landing-history").click()
+                expect(mobile.locator(".history-item")).to_have_count(3)
+                expect(mobile.get_by_text("Legacy player", exact=False)).to_be_visible()
+                expect(mobile.locator(".history-rating").nth(1)).to_have_text(
                     "Рейтинг: −12 · 1000 → 988"
                 )
-                mobile.locator("#close-info").click()
-                mobile.evaluate("""() => localStorage.setItem('frontiers.profile.v1.history', JSON.stringify([{
-                  id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0',finishedAt:Date.now()-86400000,outcome:'draw',
-                  players:[{name:'Legacy player',faction:'burgundy'},{name:'Legacy opponent',faction:'burgundy'}],rounds:[]
-                }]))""")
-                mobile.locator("#landing-history").click()
-                expect(mobile.locator(".history-item")).to_have_count(2)
-                mobile.locator("#import-match-history").click()
-                expect(mobile.get_by_text("Legacy player", exact=False)).to_be_visible()
-                expect(mobile.locator("#import-match-history")).to_be_hidden()
+                expect(mobile.get_by_text("Ожидают синхронизации: 1.")).to_be_hidden()
                 mobile.locator("#close-info").click()
 
                 # Play against the local bot after losing network. Reconnect to upload.
@@ -244,7 +283,10 @@ def run(channel, output):
                 assert login.status == 200, login.text()
                 mobile.goto(origin + "/ru/")
                 mobile.locator("#landing-history").click()
-                expect(mobile.locator(".history-item")).to_have_count(2)
+                expect(mobile.locator(".history-item")).to_have_count(3)
+                expect(
+                    mobile.get_by_text("Previously imported", exact=False)
+                ).to_be_visible()
                 expect(mobile.get_by_text("Legacy player", exact=False)).to_have_count(
                     0
                 )

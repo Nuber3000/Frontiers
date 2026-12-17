@@ -81,18 +81,43 @@ window.FrontiersProfile = function (catalog) {
       if (importing) value.imported = [...new Set([...items.map(item => item.id), ...value.imported])].slice(0, 100);
       write(key, value);
     }
+    function migrateLegacy() {
+      const legacy = history();
+      if (!legacy.some(uploadable)) return;
+
+      // The manual importer recorded ownership in the destination account's cache.
+      const priorOwners = new Map();
+      for (let index = 0; index < localStorage.length; index++) {
+        const storageKey = localStorage.key(index);
+        if (!storageKey?.startsWith(prefix + "history.account.")) continue;
+        const account = storageKey.slice((prefix + "history.account.").length);
+        if (!/^[0-9a-f]{32}$/.test(account)) continue;
+        const imported = read("history.account." + account, {}).imported;
+        if (Array.isArray(imported)) {
+          for (const id of imported) priorOwners.set(id, account);
+        }
+      }
+
+      // Assign the source records before queuing them so retries keep the same owner.
+      const assigned = legacy.map(item => item.legacyOwner || !uploadable(item)
+        ? item : {...item, legacyOwner: priorOwners.get(item.id) ?? owner});
+      if (assigned.some((item, index) => item !== legacy[index])) write("history", assigned);
+
+      const value = cached();
+      const known = new Set([...value.imported, ...value.items.map(item => item.id), ...value.pending.map(item => item.id)]);
+      const missing = assigned.filter(item => item.legacyOwner === owner && uploadable(item) && !known.has(item.id));
+      if (missing.length) queue(missing, true);
+    }
     return {
       history: entries,
+      migrateLegacy() {
+        if (navigator.locks) return navigator.locks.request("frontiers:legacy-history", migrateLegacy);
+        migrateLegacy();
+      },
       record(state) {
         const item = summary(state);
         if (item && !entries().some(match => match.id === item.id)) queue([item]);
       },
-      importCandidates() {
-        const value = cached();
-        const known = new Set([...value.imported, ...value.items.map(item => item.id), ...value.pending.map(item => item.id)]);
-        return history().filter(item => uploadable(item) && !known.has(item.id));
-      },
-      importLocal(items) { queue(items, true); },
       pendingCount() { return cached().pending.length; },
       batch() {
         return cached().pending.slice(0, 10).map(({id, finishedAt, outcome, players, rounds, ranked}) => ({
