@@ -204,6 +204,7 @@ class Accounts:
                 CREATE TABLE IF NOT EXISTS rating_changes(match_id TEXT PRIMARY KEY REFERENCES results(match_id),first_before INTEGER NOT NULL,second_before INTEGER NOT NULL,delta INTEGER NOT NULL,recorded_at INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS match_history(user_id TEXT NOT NULL REFERENCES users(id),id TEXT NOT NULL,finished_at INTEGER NOT NULL,summary TEXT NOT NULL,verified INTEGER NOT NULL,PRIMARY KEY(user_id,id));
                 CREATE INDEX IF NOT EXISTS match_history_order ON match_history(user_id,finished_at DESC,id DESC);
+                CREATE INDEX IF NOT EXISTS leaderboard_rank ON users(rating DESC,username) WHERE games>0;
                 CREATE INDEX IF NOT EXISTS result_first ON results(first_id);
                 CREATE INDEX IF NOT EXISTS result_second ON results(second_id);
                 CREATE INDEX IF NOT EXISTS deck_owner ON decks(user_id);
@@ -434,6 +435,14 @@ class Accounts:
                 (code, uid, digest, row["payload"]),
             )
             return code
+
+    def leaderboard(self):
+        with self.lock:
+            rows = self.db.execute(
+                """SELECT username AS name,rating FROM users WHERE games>0
+                   ORDER BY rating DESC,username ASC LIMIT 10"""
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def rating_history(self, uid):
         # Return only this authenticated player's side, never account IDs or opponents' ratings.

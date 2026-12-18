@@ -290,6 +290,23 @@ def run(channel, output):
                 expect(mobile.get_by_text("Legacy player", exact=False)).to_have_count(
                     0
                 )
+                mobile.locator("#close-info").click()
+                mobile.set_viewport_size({"width": 320, "height": 568})
+                mobile.locator("#leaderboard-button").click()
+                standings = mobile.locator(".leaderboard-table tbody tr")
+                expect(standings).to_have_count(2)
+                expect(standings.first.locator("td")).to_have_text(
+                    ["1", "rating_1", "1012"]
+                )
+                expect(standings.last.locator("td")).to_have_text(
+                    ["2", "rating_0", "988"]
+                )
+                assert mobile.locator("#info-dialog").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth + 1"
+                )
+                mobile.locator("#info-dialog").screenshot(
+                    path=str(output / "leaderboard-mobile.png")
+                )
                 mobile_context.close()
                 assert not errors, errors
                 print(
@@ -304,6 +321,7 @@ def run(channel, output):
                             "offline_bot_upload": "ok",
                             "legacy_import_and_account_isolation": "ok",
                             "mobile_ru_en": "ok",
+                            "leaderboard_updated_after_ranked_game": "ok",
                             "js_errors": errors,
                         }
                     )
