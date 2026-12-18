@@ -222,6 +222,53 @@
     $("lobby-rating").hidden = !user || !!state?.tutorial_deck;
     $("lobby-rating").textContent = user ? t("Рейтинг: {0}", user.rating) : "";
   }
+  function showLeaderboard() {
+    const content = node("section", "profile-dialog leaderboard");
+    const title = node("h2", "", t("Таблица лидеров"));
+    title.id = "leaderboard-title";
+    const status = node("p", "muted");
+    status.setAttribute("role", "status");
+    const retry = button(t("Повторить"), loadPlayers);
+    content.append(title, status, retry);
+    showInfo(content);
+    loadPlayers();
+
+    async function loadPlayers() {
+      retry.hidden = true;
+      status.textContent = t("Загрузка…");
+      if (!navigator.onLine) {
+        status.textContent = t("Для таблицы лидеров нужен интернет.");
+        retry.hidden = false;
+        return;
+      }
+
+      try {
+        const {players} = await api("/api/leaderboard", undefined, AbortSignal.timeout(6000));
+        if (!players.length) {
+          status.textContent = t("Таблица заполнится после первых рейтинговых матчей.");
+          return;
+        }
+        const table = node("table", "leaderboard-table");
+        table.setAttribute("aria-labelledby", title.id);
+        const headers = table.createTHead().insertRow();
+        for (const label of ["Место", "Игрок", "Рейтинг"]) {
+          const header = node("th", "", t(label));
+          header.scope = "col";
+          headers.append(header);
+        }
+        const rows = table.createTBody();
+        for (const [index, player] of players.entries()) {
+          const row = rows.insertRow();
+          row.append(node("td", "", index + 1), node("td", "", player.name), node("td", "", player.rating));
+        }
+        status.hidden = true;
+        content.append(table);
+      } catch {
+        status.textContent = t("Не удалось загрузить таблицу лидеров.");
+        retry.hidden = false;
+      }
+    }
+  }
   function showMatchHistory() {
     const content = node("section", "profile-dialog match-history");
     const accounts = window.FrontiersAccounts;
@@ -2107,6 +2154,7 @@
     if (preset) { deck = [...preset.cards]; activeSavedDeck = null; deckChanged(); }
   });
   $("landing-history").addEventListener("click", () => { if (profile) showMatchHistory(); });
+  $("leaderboard-button").addEventListener("click", showLeaderboard);
   $("match-history").addEventListener("click", showMatchHistory);
   $("saved-decks").addEventListener("click", showSavedDecks);
   $("collection-filter").addEventListener("change", renderLobby);

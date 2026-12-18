@@ -177,7 +177,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
             "img-src 'self' data:; base-uri 'none'; "
             f"frame-ancestors {ancestors}; form-action 'self'; "
             + ("frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com;" if guard.site_key else "connect-src 'self';"))
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats", "/api/telegram", "/api/security", "/api/session", "/api/account", "/api/shared-decks")) else "no-cache"
+        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith(("/api/rooms", "/api/matchmaking", "/api/stats", "/api/leaderboard", "/api/telegram", "/api/security", "/api/session", "/api/account", "/api/shared-decks")) else "no-cache"
         if request.url.path.startswith(("/api/", "/ws/")) or request.url.path in {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/healthz", "/metrics"} or "room" in request.query_params:
             response.headers["X-Robots-Tag"] = "noindex, nofollow"
         if request.url.path == "/telegram":
@@ -310,6 +310,10 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
     @app.get("/api/stats")
     async def public_stats():
         return {"online_rooms": room_store.online_count}
+
+    @app.get("/api/leaderboard")
+    async def leaderboard():
+        return {"players": accounts.leaderboard()}
 
     @app.get("/api/catalog")
     async def catalog():

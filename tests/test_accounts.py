@@ -51,6 +51,40 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["user"]
 
+    def test_public_leaderboard_returns_ten_ranked_players_in_order(self):
+        store = self.app.state.accounts
+        self.assertEqual(self.client.get("/api/leaderboard").json(), {"players": []})
+        players = [
+            (f"{i:032x}", f"player_{i:02}", b"salt", b"hash", 1100 - i, 1)
+            for i in range(12)
+        ]
+        # Tied scores must have a stable order even if accounts were added in reverse.
+        players.extend(
+            [
+                ("a" * 32, "alpha", b"salt", b"hash", 1200, 1),
+                ("b" * 32, "beta", b"salt", b"hash", 1200, 1),
+                ("c" * 32, "unranked", b"salt", b"hash", 1500, 0),
+            ]
+        )
+        with store.lock, store.db:
+            store.db.executemany(
+                "INSERT INTO users VALUES(?,?,?,?,?,?)", reversed(players)
+            )
+
+        response = self.client.get("/api/leaderboard")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(
+            response.json(),
+            {
+                "players": [
+                    {"name": "alpha", "rating": 1200},
+                    {"name": "beta", "rating": 1200},
+                    *({"name": f"player_{i:02}", "rating": 1100 - i} for i in range(8)),
+                ]
+            },
+        )
+
     def test_persistence_hashes_login_logout_and_cookie(self):
         user = self.register(self.client, "Keeper")
         response = self.client.post("/api/account/decks", json=DECK)
