@@ -1,5 +1,6 @@
 """Room retention across disconnects, reconnects, and capacity cleanup."""
 
+import asyncio
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -73,12 +74,50 @@ class RoomCleanupTests(unittest.IsolatedAsyncioTestCase):
         self.clock.return_value = 1131
         self.assertEqual(await self.store.cleanup(), 1)
 
+    async def test_slow_tab_does_not_block_other_tabs_or_reorder_states(self):
+        gate = asyncio.Event()
+        async def stall(message):
+            await gate.wait()
+        slow = Mock(send_json=AsyncMock(side_effect=stall))
+        fast = Mock(send_json=AsyncMock())
+        rival = Mock(send_json=AsyncMock())
+        self.room.join("b", "Bob")
+        for side, socket in [(0, slow), (0, fast), (1, rival)]:
+            self.room.connect(side, socket)
+        with patch.object(self.room, "view", wraps=self.room.view) as view:
+            async with self.room.lock:
+                reply = await self.room.broadcast(0)
+            self.assertEqual(view.call_count, 2)
+        async with self.room.lock:
+            self.room.changed()
+            await self.room.broadcast()
+        writers = {socket: task for socket, (_, task) in self.room.outboxes.items()}
+        await asyncio.wait_for(asyncio.gather(writers[fast], writers[rival]), 1)
+        self.assertFalse(writers[slow].done())
+        gate.set()
+        await writers[slow]
+        self.assertIs(reply, fast.send_json.await_args_list[0].args[0]["state"])
+        for side, socket in [(0, slow), (0, fast), (1, rival)]:
+            states = [call.args[0]["state"] for call in socket.send_json.await_args_list]
+            self.assertEqual([(v["me"], v["revision"]) for v in states], [(side, 1), (side, 2)])
+        self.assertFalse(self.room.outboxes)
+
+    async def test_backlog_disconnects_only_stalled_tab(self):
+        socket = Mock(send_json=AsyncMock(), close=AsyncMock())
+        self.room.connect(0, socket)
+        for _ in range(20):
+            await self.room.broadcast()
+        await self.room.outboxes[socket][1]
+        socket.close.assert_awaited_once_with(code=1011)
+        self.assertFalse(self.room.online)
+
     async def test_failed_broadcast_starts_grace(self):
         # Mock objects are hashable and model a failed transport.
         socket = Mock(send_json=AsyncMock(side_effect=OSError("Disconnected")), close=AsyncMock())
         self.room.connect(0, socket)
         self.clock.return_value = 2000
         await self.room.broadcast()
+        await self.room.outboxes[socket][1]
         self.assertFalse(self.room.online)
         self.assertEqual(self.room.disconnected_at, 2000)
         self.room.disconnect(0, socket)  # The endpoint's finally block runs later.

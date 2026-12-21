@@ -209,6 +209,7 @@ class Accounts:
                 CREATE INDEX IF NOT EXISTS result_second ON results(second_id);
                 CREATE INDEX IF NOT EXISTS deck_owner ON decks(user_id);
                 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
+                CREATE INDEX IF NOT EXISTS session_user_expiry ON sessions(user_id,expires DESC);
             """)
             self.db.execute("PRAGMA user_version=1")
         if path != ":memory:":
@@ -634,20 +635,20 @@ def install_accounts(app, store, guard, secure, game_session, queue):
         return user
 
     @app.get("/api/account")
-    async def account(request: Request):
+    def account(request: Request):
         return {"user": current(request)}
 
     @app.get("/api/account/rating-history")
-    async def rating_history(request: Request):
+    def rating_history(request: Request):
         return {"results": store.rating_history(current(request, True)["id"])}
 
     @app.get("/api/account/match-history")
-    async def match_history(request: Request):
+    def match_history(request: Request):
         uid = current(request, True)["id"]
         return {"account_id": uid, "results": store.match_history(uid)}
 
     @app.post("/api/account/match-history")
-    async def import_match_history(body: MatchHistorySync, request: Request):
+    def import_match_history(body: MatchHistorySync, request: Request):
         uid = current(request, True)["id"]
         if body.owner != uid:
             raise RoomError("Аккаунт изменился. Войдите снова для синхронизации.", 409)
@@ -662,7 +663,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
                 )
         except TimeoutError:
             raise RoomError("Сервис входа занят. Повторите позже.", 503) from None
-        store.logout(request.cookies.get(cookie, ""))
+        await asyncio.to_thread(store.logout, request.cookies.get(cookie, ""))
         response.set_cookie(
             cookie,
             token,
@@ -687,7 +688,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
 
     @app.post("/api/account/logout")
     async def logout(request: Request, response: Response):
-        store.logout(request.cookies.get(cookie, ""))
+        await asyncio.to_thread(store.logout, request.cookies.get(cookie, ""))
         response.delete_cookie(
             cookie, path="/", secure=secure, httponly=True, samesite="strict"
         )
@@ -698,7 +699,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
     async def change_password(
         body: PasswordChange, request: Request, response: Response
     ):
-        uid = current(request, True)["id"]
+        uid = (await asyncio.to_thread(current, request, True))["id"]
         guard.check(request.state.source, "auth")
         await hash_work(
             store.change_password, uid, body.current_password, body.new_password
@@ -709,22 +710,22 @@ def install_accounts(app, store, guard, secure, game_session, queue):
         return {"status": "ok"}
 
     @app.post("/api/account/deck-sync")
-    async def deck_sync(body: DeckSyncBody, request: Request):
+    def deck_sync(body: DeckSyncBody, request: Request):
         uid = current(request, True)["id"]
         if body.owner != uid:
             raise RoomError("Аккаунт изменился. Войдите снова для синхронизации.", 409)
         return store.sync(uid, body.operations)
 
     @app.get("/api/account/decks")
-    async def decks(request: Request):
+    def decks(request: Request):
         return {"decks": store.decks(current(request, True)["id"])}
 
     @app.post("/api/account/decks", status_code=201)
-    async def save(body: DeckBody, request: Request):
+    def save(body: DeckBody, request: Request):
         return store.save(current(request, True)["id"], body.checked())
 
     @app.post("/api/account/decks/{deck_id}")
-    async def update(
+    def update(
         deck_id: Annotated[
             str, PathParameter(pattern=r"^[0-9a-f]{32}$", max_length=32)
         ],
@@ -734,7 +735,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
         return store.save(current(request, True)["id"], body.checked(), deck_id)
 
     @app.post("/api/account/decks/{deck_id}/delete")
-    async def delete(
+    def delete(
         deck_id: Annotated[
             str, PathParameter(pattern=r"^[0-9a-f]{32}$", max_length=32)
         ],
@@ -752,7 +753,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
         return {"status": "ok"}
 
     @app.post("/api/account/decks/{deck_id}/share")
-    async def share(
+    def share(
         deck_id: Annotated[
             str, PathParameter(pattern=r"^[0-9a-f]{32}$", max_length=32)
         ],
@@ -761,7 +762,7 @@ def install_accounts(app, store, guard, secure, game_session, queue):
         return {"code": store.share(current(request, True)["id"], deck_id)}
 
     @app.get("/api/shared-decks/{code}")
-    async def shared(code: str):
+    def shared(code: str):
         if not re.fullmatch(r"[A-Za-z0-9_-]{24}", code):
             raise RoomError("Колода не найдена.", 404)
         with store.lock:

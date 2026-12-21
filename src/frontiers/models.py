@@ -28,6 +28,9 @@ class CardInstance:
     id: str
     key: str
 
+    def __deepcopy__(self, memo):
+        return CardInstance(self.id, self.key)
+
 
 @dataclass
 class PlacedCard:

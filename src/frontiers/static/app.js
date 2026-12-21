@@ -2170,10 +2170,14 @@
     try {
       const next = worker ? await localRequest({type: "ready", leader, deck})
         : await api(`/api/rooms/${state.code}/ready`, {leader, deck, ready: !state.seats[state.me].ready});
-      if (state && localWorker === worker) receive(next);
+      // WebSocket may have delivered the ready update before the HTTP response.
+      // Presence changes still arrive over WebSocket at the same revision.
+      busy = false;
+      if (state && localWorker === worker && state.code === next.code &&
+          (worker || next.revision > state.revision)) receive(next);
+      else render();
     }
-    catch (error) { toast(error.message); }
-    finally { busy = false; render(); }
+    catch (error) { busy = false; toast(error.message); render(); }
   });
   $("mulligan-button").addEventListener("click", () => {
     const mine = state?.game?.players[state.me];

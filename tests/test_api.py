@@ -46,6 +46,28 @@ class APITests(unittest.TestCase):
     def snapshot(self, side, code):
         return self.request(side, "GET", f"/api/rooms/{code}").json()
 
+    def test_finish_runs_off_loop_and_publishes_only_after_save(self):
+        import asyncio
+        from frontiers.rooms import RoomError
+        code = self.room(start=True)
+        room = self.store.get(code)
+        previous = room.game
+
+        def fail_save(target, candidate):
+            self.assertIs(target.game, previous)
+            self.assertEqual(candidate.phase, "finished")
+            with self.assertRaises(RuntimeError):
+                asyncio.get_running_loop()
+            raise RoomError("retry", 503)
+
+        room.on_finished = fail_save
+        body = {"type": "concede", "version": previous.version}
+        self.assertEqual(self.request(0, "POST", f"/api/rooms/{code}/actions", body).status_code, 503)
+        self.assertIs(room.game, previous)
+        room.on_finished = self.app.state.accounts.result
+        self.assertEqual(self.request(0, "POST", f"/api/rooms/{code}/actions", body).status_code, 200)
+        self.assertEqual(room.game.phase, "finished")
+
     def test_health_static_and_catalog(self):
         self.assertEqual(self.client.get("/healthz").json()["status"], "ok")
         for path in ("/", "/static/app.js", "/static/local-profile.js", "/static/scorch.js", "/static/opponent-play.js", "/static/presentation.css", "/static/shiron.css", "/static/styles.css", "/static/match.css",
