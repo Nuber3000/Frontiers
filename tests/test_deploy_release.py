@@ -4,6 +4,7 @@ import importlib.util
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock
 
 spec = importlib.util.spec_from_file_location(
     "frontiers_deploy_release",
@@ -85,6 +86,51 @@ class ReleasePlanTests(unittest.TestCase):
             release.maintenance_config(new)
         with self.assertRaises(ValueError):
             release.maintenance_config(original + original)
+
+
+class ImageCleanupTests(unittest.TestCase):
+    replacement = "sha256:" + "c" * 64
+
+    def setUp(self):
+        self.previous = {"Config": {"Image": IMAGE}, "Image": "sha256:" + "b" * 64}
+
+    def test_removes_only_previous_pinned_tag_without_force_or_prune(self):
+        run = Mock(side_effect=[self.previous["Image"], "", ""])
+        status = release.remove_previous_image(run, self.previous, self.replacement)
+        self.assertEqual(status, "removed")
+        run.assert_called_with(["docker", "image", "rm", "--no-prune", IMAGE])
+
+    def test_protects_images_used_by_other_containers_or_retagged(self):
+        for responses, expected in (
+            ([self.previous["Image"], "another-container"], "in_use"),
+            ([self.replacement], "tag_changed"),
+        ):
+            with self.subTest(expected=expected):
+                run = Mock(side_effect=responses)
+                self.assertEqual(
+                    release.remove_previous_image(run, self.previous, self.replacement),
+                    expected,
+                )
+                self.assertEqual(run.call_count, len(responses))
+                self.assertTrue(
+                    all(
+                        call.args[0][:3] != ["docker", "image", "rm"]
+                        for call in run.call_args_list
+                    )
+                )
+
+    def test_leaves_the_running_image_and_unrecognized_images_alone(self):
+        run = Mock()
+        self.assertEqual(
+            release.remove_previous_image(run, self.previous, self.previous["Image"]),
+            "same_image",
+        )
+        foreign = {**self.previous, "Config": {"Image": "caddy:2-alpine"}}
+        self.assertEqual(
+            release.remove_previous_image(run, foreign, self.replacement),
+            "not_pinned_frontiers",
+        )
+        run.assert_not_called()
 
 
 if __name__ == "__main__":

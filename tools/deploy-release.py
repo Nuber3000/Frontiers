@@ -1,11 +1,7 @@
-"""Root-only, reversible image release for the existing Frontiers/Caddy deployment.
-
-Preserves the host's Compose/Caddy/secrets. Adds persistent account storage, checks
-the image in isolation, refuses to interrupt online games, and inventories disk
-usage. It never deletes Docker volumes, images, source files or log history.
-"""
+"""Release an existing Frontiers image. On the workstation, run with --remote."""
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -18,10 +14,81 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+PINNED_IMAGE = re.compile(r"ghcr\.io/nuber3000/frontiers:sha-[0-9a-f]{40}")
+
+
+def remote_deploy(revision):
+    script = Path(__file__).resolve()
+    smoke = script.parents[1] / "tests" / "container_smoke.py"
+    files = {
+        file.name: base64.b64encode(file.read_bytes()).decode("ascii")
+        for file in (script, smoke)
+    }
+    # Keep the deployment running if the workstation loses its SSH connection.
+    launcher = """
+import base64
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+stage = Path(tempfile.mkdtemp(prefix="frontiers-release-"))
+for name, data in files.items():
+    (stage / name).write_bytes(base64.b64decode(data))
+console = stage / "console.log"
+with console.open("w", encoding="utf-8") as log:
+    process = subprocess.Popen(
+        [sys.executable, "-u", str(stage / "deploy-release.py"), revision, "--wait"],
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+print(f"Server release log: {console}", flush=True)
+status = process.wait()
+print(console.read_text(encoding="utf-8"), end="", flush=True)
+shutil.rmtree(stage)
+raise SystemExit(status)
+"""
+    return subprocess.run(
+        [
+            "ssh",
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            "frontiers-admin",
+            "sudo -n python3 -",
+        ],
+        input=f"files = {files!r}\nrevision = {revision!r}\n" + launcher,
+        encoding="utf-8",
+        check=False,
+    ).returncode
+
+
+def remove_previous_image(run, previous, replacement_id):
+    old_id = previous["Image"]
+    tag = previous["Config"]["Image"]
+    if old_id == replacement_id:
+        return "same_image"
+    if not PINNED_IMAGE.fullmatch(tag):
+        return "not_pinned_frontiers"
+    current_id = run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", tag], capture=True
+    )
+    if current_id != old_id:
+        return "tag_changed"
+    if run(["docker", "ps", "-aq", "--filter", f"ancestor={old_id}"], capture=True):
+        return "in_use"
+    run(["docker", "image", "rm", "--no-prune", tag])
+    return "removed"
+
 
 def release_override(existing, image, has_data_mount=False):
     """Change only the release image and account storage in the private override."""
-    if not re.fullmatch(r"ghcr\.io/nuber3000/frontiers:sha-[0-9a-f]{40}", image):
+    if not PINNED_IMAGE.fullmatch(image):
         raise ValueError("Expected a pinned Frontiers revision")
     result = deepcopy(existing)
     app = result.setdefault("services", {}).setdefault("app", {})
@@ -59,10 +126,30 @@ def maintenance_config(original):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("revision", help="Published main commit, 40 hex characters")
+    parser.add_argument(
+        "revision", nargs="?", help="Published commit, 40 hex characters"
+    )
+    parser.add_argument(
+        "--remote", action="store_true", help="Deploy via the frontiers-admin SSH alias"
+    )
+    parser.add_argument(
+        "--wait", action="store_true", help="Wait for online rooms to empty"
+    )
     args = parser.parse_args()
-    if os.geteuid() != 0 or not re.fullmatch(r"[0-9a-f]{40}", args.revision):
-        parser.error("Run as root with the published main revision")
+    if args.remote and not args.revision:
+        remote = subprocess.check_output(
+            ["git", "ls-remote", "--exit-code", "origin", "refs/heads/main"],
+            cwd=Path(__file__).resolve().parents[1],
+            text=True,
+            timeout=30,
+        )
+        args.revision = remote.split()[0]
+    if not args.revision or not re.fullmatch(r"[0-9a-f]{40}", args.revision):
+        parser.error("Expected a published 40-character commit SHA")
+    if args.remote:
+        raise SystemExit(remote_deploy(args.revision))
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        parser.error("Run on the server as root or use --remote")
     import fcntl
     import pwd
 
@@ -150,6 +237,20 @@ def main():
         code = "import json,urllib.request;print(json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/stats',timeout=3))['online_rooms'])"
         return int(compose("exec", "-T", "app", "python", "-c", code, capture=True))
 
+    wait_until = time.monotonic() + 1800
+
+    def wait_for_idle():
+        if not online():
+            return
+        if not args.wait:
+            raise RuntimeError("Players are online; retry after the rooms empty")
+        print("Waiting for players to leave the rooms...", flush=True)
+        while time.monotonic() < wait_until:
+            time.sleep(15)
+            if not online():
+                return
+        raise RuntimeError("Players are still online after the wait window")
+
     def write_caddy(text):
         # Preserve the inode: this individual file is already bind-mounted.
         with caddyfile.open("w", encoding="utf-8") as stream:
@@ -169,66 +270,6 @@ def main():
             "--adapter",
             "caddyfile",
         )
-
-    def inventory(protected):
-        data = {
-            "deletion_performed": False,
-            "docker": [],
-            "unused_frontiers_images": [],
-        }
-        for line in run(
-            ["docker", "system", "df", "--format", "{{json .}}"], capture=True
-        ).splitlines():
-            data["docker"].append(json.loads(line))
-        used = set(run(["docker", "ps", "-aq"], capture=True).splitlines())
-        used_images = set()
-        for container in used:
-            used_images.add(
-                json.loads(run(["docker", "inspect", container], capture=True))[0][
-                    "Image"
-                ]
-            )
-        for image_id in set(
-            run(
-                [
-                    "docker",
-                    "image",
-                    "ls",
-                    "-q",
-                    "--no-trunc",
-                    "ghcr.io/nuber3000/frontiers",
-                ],
-                capture=True,
-            ).splitlines()
-        ):
-            item = json.loads(
-                run(["docker", "image", "inspect", image_id], capture=True)
-            )[0]
-            tags = item.get("RepoTags") or []
-            if image_id not in used_images | protected:
-                data["unused_frontiers_images"].append(
-                    {
-                        "id": image_id,
-                        "tags": tags,
-                        "size_bytes_including_shared_layers": item["Size"],
-                        "created": item["Created"],
-                    }
-                )
-        directories = [
-            "/opt/frontiers/.git",
-            "/opt/frontiers/src",
-            "/opt/frontiers/.security-backups",
-            "/opt/frontiers/.release-backups",
-            "/var/cache/apt/archives",
-            "/var/log/journal",
-        ]
-        data["directories"] = run(
-            ["du", "-sh", *[p for p in directories if Path(p).exists()]], capture=True
-        )
-        disk = shutil.disk_usage(root)
-        data["disk_free_bytes"] = disk.free
-        data["disk_total_bytes"] = disk.total
-        return data
 
     def verify_public():
         with urlopen("https://frontiersgame.top/healthz", timeout=15) as response:
@@ -289,11 +330,22 @@ def main():
         app = inspect("app")
         caddy = inspect("caddy")
         report["previous_image"] = app["Config"]["Image"]
-        old_id = app["Image"]
-        if online():
-            raise RuntimeError(
-                "Players are online; no running game was interrupted. Retry later"
+        image = "ghcr.io/nuber3000/frontiers:sha-" + args.revision
+        report["image"] = image
+        if (
+            report["previous_image"] == image
+            and app["State"].get("Health", {}).get("Status") == "healthy"
+            and (app["Config"].get("Labels") or {}).get(
+                "org.opencontainers.image.revision"
             )
+            == args.revision
+        ):
+            verify_public()
+            report["status"] = "already_deployed"
+            save_report()
+            print("OK: requested version is already running.", flush=True)
+            return
+        wait_for_idle()
         if shutil.disk_usage(root).free < 600 * 1024**2:
             raise RuntimeError(
                 "Less than 600 MiB free; inspect disk usage before pulling an image"
@@ -311,8 +363,6 @@ def main():
         existing = (
             json.loads(overlay.read_text(encoding="utf-8")) if overlay.exists() else {}
         )
-        image = "ghcr.io/nuber3000/frontiers:sha-" + args.revision
-        report["image"] = image
         plan = release_override(existing, image, bool(mounts))
         temporary_caddy = maintenance_config(original_caddy)
         print("Pulling published image; running service remains online...", flush=True)
@@ -372,10 +422,7 @@ def main():
             "--adapter",
             "caddyfile",
         )
-        if online():
-            raise RuntimeError(
-                "Players joined during preparation; no game was interrupted. Retry later"
-            )
+        wait_for_idle()
         if mounts:
             stamp_file = "/data/.before-release-" + stamp + ".sqlite3"
             code = (
@@ -443,19 +490,7 @@ def main():
             raise RuntimeError("Caddy was unexpectedly recreated")
         report["status"] = "success"
         save_report()
-        print(
-            "OK: release deployed; persistent database and public security checks passed.",
-            flush=True,
-        )
-        try:
-            report["inventory"] = inventory({old_id, metadata["Id"]})
-        except Exception as error:  # noqa: BLE001 -- preserve rollback/report for every failure
-            report["inventory_error"] = str(error)
-        save_report()
-        print(
-            "Disk inventory saved; no files, images, logs or volumes deleted.",
-            flush=True,
-        )
+        print(f"OK: release deployed. Backup: {backup}", flush=True)
     except Exception as error:  # noqa: BLE001 -- preserve rollback/report for every failure
         report["error"] = str(error)
         if app_changed:
@@ -481,6 +516,20 @@ def main():
         report["status"] = "not_deployed"
         save_report()
         raise SystemExit("STOP: " + str(error)) from None
+    else:
+        # Cleanup failure must never roll back a verified deployment.
+        try:
+            if report.get("database_backup"):
+                report["previous_image_cleanup"] = remove_previous_image(
+                    run, app, metadata["Id"]
+                )
+            else:
+                report["previous_image_cleanup"] = "no_database_backup"
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            report["previous_image_cleanup"] = "failed"
+            report["cleanup_error"] = str(error)
+        save_report()
+        print("Previous image cleanup: " + report["previous_image_cleanup"], flush=True)
     finally:
         log.close()
         os.close(lock)
