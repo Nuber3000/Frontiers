@@ -44,6 +44,7 @@ class Room:
     touched: float = field(default_factory=time.monotonic)
     disconnected_at: float | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    outboxes: dict = field(default_factory=dict, repr=False)
     connections: dict = field(default_factory=lambda: {0: set(), 1: set()})
     action_times: dict = field(default_factory=lambda: {0: deque(), 1: deque()})
 
@@ -80,6 +81,9 @@ class Room:
         if socket not in self.connections[side]:
             return
         self.connections[side].discard(socket)
+        writer = self.outboxes.pop(socket, None)
+        if writer and writer[1] is not asyncio.current_task():
+            writer[1].cancel()
         if not self.online:
             self.disconnected_at = time.monotonic()
 
@@ -112,6 +116,12 @@ class Room:
         self.changed()
 
     def apply(self, side: int, action: dict, version: int) -> None:
+        candidate = self.prepare(side, action, version)
+        if candidate.phase == "finished" and self.on_finished:
+            self.on_finished(self, candidate)
+        self.commit(candidate)
+
+    def prepare(self, side: int, action: dict, version: int) -> Game:
         self.ensure_alive()
         if not self.game:
             raise RoomError("Сначала оба игрока должны подтвердить готовность.", 409)
@@ -122,12 +132,12 @@ class Room:
         if len(times) >= 180:
             raise RoomError("Слишком много команд. Подождите несколько секунд.", 429)
         times.append(now)
-        candidate = self.game.act(side, action, version)
-        if candidate.phase=="finished" and self.on_finished:
-            self.on_finished(self,candidate)
+        return self.game.act(side, action, version)
+
+    def commit(self, candidate: Game) -> None:
         self.game = candidate
         if self.game.phase == "finished":
-            self.waiting_since = now
+            self.waiting_since = time.monotonic()
         self.changed()
 
     def view(self, side: int) -> dict:
@@ -143,18 +153,54 @@ class Room:
             "game": self.game.view(side) if self.game else None,
         }
 
-    async def broadcast(self) -> None:
-        async def send(side, socket):
-            try:
-                await asyncio.wait_for(socket.send_json({"type": "state", "state": self.view(side)}), 3)
-            except Exception:
-                self.disconnect(side, socket)
-                try:
-                    await socket.close(code=1011)
-                except Exception:
-                    pass
-        await asyncio.gather(*(send(side, socket) for side, sockets in self.connections.items()
-                               for socket in tuple(sockets)))
+    def send(self, side, socket, message):
+        if socket not in self.connections[side]:
+            return
+        if socket not in self.outboxes:
+            pending = deque([message])
+            self.outboxes[socket] = pending, asyncio.create_task(self._flush(side, socket, pending))
+            return
+        pending, _ = self.outboxes[socket]
+        # Bound memory for stalled tabs. Reconnect gives them a fresh snapshot.
+        if len(pending) >= 16:
+            pending.clear()
+            pending.append(None)
+        elif pending[0] is not None:
+            pending.append(message)
+
+    async def _flush(self, side, socket, pending):
+        try:
+            while pending:
+                message = pending[0]
+                if message is None:
+                    break
+                await asyncio.wait_for(socket.send_json(message), 3)
+                if pending[0] is not None:
+                    pending.popleft()
+            else:
+                return
+        except Exception:
+            logger.debug("WebSocket send failed", exc_info=True)
+        finally:
+            self.outboxes.pop(socket, None)
+        self.disconnect(side, socket)
+        try:
+            await asyncio.wait_for(socket.close(code=1011), 2)
+        except Exception:
+            pass
+
+    async def broadcast(self, reply_side=None):
+        # Snapshot under the room lock. Each socket drains its own FIFO outside it.
+        reply = None
+        for side, sockets in self.connections.items():
+            if not sockets and side != reply_side:
+                continue
+            state = self.view(side)
+            if side == reply_side:
+                reply = state
+            for socket in sockets:
+                self.send(side, socket, {"type": "state", "state": state})
+        return reply
 
 
 class RoomStore:

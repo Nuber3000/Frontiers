@@ -112,6 +112,18 @@ class PreparationTests(unittest.TestCase):
 
 
 class ActionTests(unittest.TestCase):
+    def test_move_and_public_log_are_isolated(self):
+        game = fixture(["infantry"])
+        game._log("Round {}", 1)
+        game.players[0].revealed = list(game.players[0].hand)
+        next_game = game.act(0, {"type": "concede"}, 0)
+        self.assertIs(next_game.players[0].hand[0], next_game.players[0].revealed[0])
+        next_game.players[0].hand[0].key = "scorch"
+        next_game.event_messages[0]["template"] = "changed"
+        game.view(0)["event_messages"][0]["template"] = "public"
+        self.assertEqual(game.events, ["Round 1"])
+        self.assertEqual(game.players[0].hand[0].key, "infantry")
+
     def test_move_is_atomic_and_turn_changes(self):
         game = fixture(["knight"], ["knight"])
         card_id = game.players[0].hand[0].id

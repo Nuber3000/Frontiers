@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSoc
 from fastapi.exceptions import RequestValidationError
 from frontiers.accounts import Accounts, install_accounts, label
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -257,7 +258,11 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         room = room_store.get(code)
         return room, room.member(session(request))
 
-    account_user=install_accounts(app,accounts,guard,cookie_secure,session,matchmaking)
+    account_user = install_accounts(app, accounts, guard, cookie_secure, session, matchmaking)
+
+    async def account_id(request):
+        user = await run_in_threadpool(account_user, request)
+        return user["id"] if user else None
 
     @app.get("/api/session", include_in_schema=False)
     async def bootstrap_session(request: Request, response: Response):
@@ -312,7 +317,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         return {"online_rooms": room_store.online_count}
 
     @app.get("/api/leaderboard")
-    async def leaderboard():
+    def leaderboard():
         return {"players": accounts.leaderboard()}
 
     @app.get("/api/catalog")
@@ -338,19 +343,17 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         await room_store.cleanup()
         identity = session(request, response)
         admit(request, identity, "create")
-        room = room_store.create(identity, body.name, source=request.state.source, account_id=(account_user(request) or {}).get("id"))
+        room = room_store.create(identity, body.name, source=request.state.source, account_id=await account_id(request))
         return room.view(0)
 
     @app.post("/api/matchmaking")
     async def start_search(body: NameBody, request: Request, response: Response):
-        matchmaking.cleanup()
         await room_store.cleanup()
         identity = session(request, response)
         platform = (telegram.platform(identity, request.cookies.get(platform_cookie, ""))
                     if request.headers.get("x-frontiers-client") == "telegram" else "web")
-        if identity not in matchmaking.searches:
-            admit(request, identity, "search")
-        return matchmaking.start(identity, body.name, platform=platform, source=request.state.source, account_id=(account_user(request) or {}).get("id"))
+        return matchmaking.start(identity, body.name, platform=platform, source=request.state.source,
+                                 account_id=await account_id(request), admit=lambda: admit(request, identity, "search"))
 
     @app.get("/api/matchmaking")
     async def search_status(request: Request):
@@ -362,12 +365,12 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
 
     @app.post("/api/rooms/{code}/join")
     async def join_room(code: str, body: NameBody, request: Request, response: Response):
+        uid = await account_id(request)
         room = room_store.get(code)
         async with room.lock:
             room_store.get(code)
-            side = room.join(session(request, response), body.name, account_id=(account_user(request) or {}).get("id"))
-            await room.broadcast()
-            return room.view(side)
+            side = room.join(session(request, response), body.name, account_id=uid)
+            return await room.broadcast(side)
 
     @app.get("/api/rooms/{code}")
     async def room_state(code: str, request: Request):
@@ -385,17 +388,21 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                 if isinstance(error, RoomError):
                     raise
                 raise RoomError(str(error)) from None
-            await room.broadcast()
-            return room.view(side)
+            return await room.broadcast(side)
+
+    async def apply_action(room, side, body):
+        candidate = room.prepare(side, body.model_dump(exclude={"version"}, exclude_none=True), body.version)
+        if candidate.phase == "finished" and room.on_finished:
+            await run_in_threadpool(room.on_finished, room, candidate)
+        room.commit(candidate)
 
     @app.post("/api/rooms/{code}/actions")
     async def action(code: str, body: ActionBody, request: Request):
         room, side = membership(request, code)
         async with room.lock:
             room_store.get(code)
-            room.apply(side, body.model_dump(exclude={"version"}, exclude_none=True), body.version)
-            await room.broadcast()
-            return room.view(side)
+            await apply_action(room, side, body)
+            return await room.broadcast(side)
 
     @app.websocket("/ws/rooms/{code}")
     async def websocket_room(socket: WebSocket, code: str):
@@ -436,16 +443,16 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                     data = json.loads(text)
                     if data == {"type": "ping"}:
                         room.touched = now
-                        await socket.send_json({"type": "pong"})
+                        room.send(side, socket, {"type": "pong"})
                         continue
                     body = ActionBody.model_validate(data)
                     async with room.lock:
-                        room.apply(side, body.model_dump(exclude={"version"}, exclude_none=True), body.version)
+                        await apply_action(room, side, body)
                         await room.broadcast()
                 except (json.JSONDecodeError, ValidationError):
-                    await socket.send_json({"type": "error", "message": "Неверный формат команды."})
+                    room.send(side, socket, {"type": "error", "message": "Неверный формат команды."})
                 except (RuleError, RoomError) as error:
-                    await socket.send_json({"type": "error", "message": str(error), "state": room.view(side)})
+                    room.send(side, socket, {"type": "error", "message": str(error), "state": room.view(side)})
         except WebSocketDisconnect:
             pass
         except Exception:

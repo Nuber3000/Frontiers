@@ -9,6 +9,21 @@ from frontiers.rooms import RoomStore
 
 
 class MatchmakingTests(unittest.TestCase):
+    def test_full_queue_preserves_fifo_and_cleans_once(self):
+        queue = Matchmaking(RoomStore(max_rooms=1))
+        queue.rooms.create("host", "Host")
+        with patch.object(queue, "cleanup", wraps=queue.cleanup) as cleanup:
+            queue.start("0", "First")
+            cleanup.assert_called_once()
+        with patch("frontiers.matchmaking.time.monotonic", return_value=100):
+            for i in range(1, 256):
+                queue.start(str(i), str(i))
+            queue.rooms.rooms.clear()
+            queue.rooms.max_rooms = 128
+            queue.status("0")
+        self.assertEqual([[s.session for s in r.seats] for r in queue.rooms.rooms.values()],
+                         [[str(i), str(i + 1)] for i in range(0, 256, 2)])
+
     def test_http_search_matches_two_sessions_and_allows_another_search_after_arrival(self):
         rooms = RoomStore()
         app = create_app(rooms)

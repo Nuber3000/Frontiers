@@ -1,7 +1,7 @@
 """Проверяемый движок матча: действия возвращают новое состояние целиком."""
 
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import random
 import secrets
 import uuid
@@ -128,11 +128,10 @@ class Game:
             raise StaleState("Состояние обновилось. Повторите ход после обновления поля.")
         if self.phase == "finished":
             raise RuleError("Матч уже завершён.")
-        candidate = deepcopy(self)
-        candidate.scorched = []
-        candidate.executed_on_arrival = []
-        candidate.played = None
-        candidate.leader_played = None
+        # Log values are immutable tuples/scalars. Drop transient effects before copying.
+        candidate = deepcopy(replace(self, scorched=[], executed_on_arrival=[], played=None,
+                                     leader_played=None, event_messages=[]))
+        candidate.event_messages = [event.copy() for event in self.event_messages]
         candidate._act(actor, action)
         candidate.version += 1
         return candidate
@@ -887,7 +886,7 @@ class Game:
                        if self.selection else {"actor": self.turn, "source": "Посмертная повинность", "kind": "levy"} if self.pending_levy else (
                 {"actor": self.turn, "source": self.pending[0], "kind": "medic"} if self.pending else None),
             "history": deepcopy(self.history), "events": self.events,
-            "event_messages": deepcopy(self.event_messages),
+            "event_messages": [event.copy() for event in self.event_messages],
             "scorched": list(self.scorched),
             "executed_on_arrival": deepcopy(self.executed_on_arrival),
             "played": deepcopy(self.played),
