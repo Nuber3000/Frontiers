@@ -11,11 +11,11 @@ from frontiers.rooms import RoomStore
 class MatchmakingTests(unittest.TestCase):
     def test_full_queue_preserves_fifo_and_cleans_once(self):
         queue = Matchmaking(RoomStore(max_rooms=1))
-        queue.rooms.create("host", "Host")
-        with patch.object(queue, "cleanup", wraps=queue.cleanup) as cleanup:
-            queue.start("0", "First")
-            cleanup.assert_called_once()
         with patch("frontiers.matchmaking.time.monotonic", return_value=100):
+            queue.rooms.create("host", "Host")
+            with patch.object(queue, "cleanup", wraps=queue.cleanup) as cleanup:
+                queue.start("0", "First")
+                cleanup.assert_called_once()
             for i in range(1, 256):
                 queue.start(str(i), str(i))
             queue.rooms.rooms.clear()
