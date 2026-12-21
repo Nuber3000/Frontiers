@@ -77,12 +77,34 @@ def run(channel, output):
                 expect(page.locator("#account-button")).to_contain_text("1000")
             first = pages[0]
             try:
+                expect(first.locator("#player-dashboard")).to_be_visible()
+                first.locator("#dashboard-decks").click()
+                expect(first.locator("#room-label")).to_have_text("Редактор колоды")
+                expect(first.locator("#ready-button")).to_be_hidden()
+                card_count = first.locator("#deck-stats dd").first
+                before = int(card_count.inner_text())
+                first.locator("#collection .card-adjust button").first.click()
+                expect(card_count).to_have_text(str(before + 1))
+                first.locator("#saved-decks").click()
+                first.locator("#saved-deck-name").fill("Колода из кабинета")
+                first.locator(".save-deck-form button").click()
+                expect(first.locator(".saved-deck-item h3")).to_have_text(
+                    "Колода из кабинета"
+                )
+                first.locator("#close-info").click()
+                first.locator("#leave-view").click()
+                first.locator("#dashboard-friends").click()
+                first.locator("#friend-username").fill("rating_1")
+                first.locator(".save-deck-form button").click()
+                expect(first.locator(".dashboard-list strong")).to_have_text("rating_1")
+                first.locator("#close-info").click()
                 for index, page in enumerate(pages):
                     page.locator("#player-name").fill(f"Player {index}")
                     page.locator("#find-match").click()
                     if page.locator("#tutorial-offer-dialog").is_visible():
                         page.locator("#tutorial-offer-later").click()
                 for page in pages:
+                    expect(page.locator("#ready-button")).to_be_visible(timeout=15000)
                     expect(page.locator("#lobby-rating")).to_contain_text(
                         "1000", timeout=15000
                     )
@@ -307,6 +329,19 @@ def run(channel, output):
                 mobile.locator("#info-dialog").screenshot(
                     path=str(output / "leaderboard-mobile.png")
                 )
+                mobile.locator("#close-info").click()
+                mobile.locator("#dashboard-achievements").click()
+                expect(mobile.locator(".achievement-earned")).to_have_count(2)
+                expect(mobile.locator(".dashboard-list")).to_contain_text(
+                    "Одержать первую рейтинговую победу"
+                )
+                mobile.locator("#close-info").click()
+                assert mobile.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                mobile.screenshot(
+                    path=str(output / "player-dashboard-mobile.png"), full_page=True
+                )
                 mobile_context.close()
                 assert not errors, errors
                 print(
@@ -322,6 +357,7 @@ def run(channel, output):
                             "legacy_import_and_account_isolation": "ok",
                             "mobile_ru_en": "ok",
                             "leaderboard_updated_after_ranked_game": "ok",
+                            "player_dashboard_decks_friends_achievements": "ok",
                             "js_errors": errors,
                         }
                     )
