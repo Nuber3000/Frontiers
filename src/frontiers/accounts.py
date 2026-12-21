@@ -34,9 +34,12 @@ def label(value, maximum=40):
     return value
 
 
-class Credentials(BaseModel):
+class AccountName(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
+
+
+class Credentials(AccountName):
     password: str = Field(min_length=8, max_length=128)
 
     @field_validator("password")
@@ -197,6 +200,7 @@ class Accounts:
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.executescript("""
                 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,salt BLOB NOT NULL,password BLOB NOT NULL,rating INTEGER NOT NULL DEFAULT 1000,games INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS friends(user_id TEXT NOT NULL REFERENCES users(id),friend_id TEXT NOT NULL REFERENCES users(id),PRIMARY KEY(user_id,friend_id),CHECK(user_id<>friend_id));
                 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS decks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),digest TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(user_id,digest));
@@ -437,6 +441,47 @@ class Accounts:
             )
             return code
 
+    def friends(self, uid):
+        with self.lock:
+            rows = self.db.execute(
+                """SELECT u.username FROM friends f JOIN users u ON u.id=f.friend_id
+                   WHERE f.user_id=? ORDER BY u.username""",
+                (uid,),
+            ).fetchall()
+        return [row["username"] for row in rows]
+
+    def change_friend(self, uid, username, *, add):
+        with self.lock, self.db:
+            friend = self.db.execute(
+                "SELECT id FROM users WHERE username=?", (username.lower(),)
+            ).fetchone()
+            if friend is None or friend["id"] == uid:
+                raise RoomError("Укажите имя другого аккаунта.", 404)
+            pair = (uid, friend["id"])
+            if add:
+                exists = self.db.execute(
+                    "SELECT 1 FROM friends WHERE user_id=? AND friend_id=?", pair
+                ).fetchone()
+                if not exists:
+                    size = self.db.execute(
+                        "SELECT count(*) FROM friends WHERE user_id=?", (uid,)
+                    ).fetchone()[0]
+                    if size >= 100:
+                        raise RoomError("В списке уже 100 друзей.", 409)
+                    self.db.execute("INSERT INTO friends VALUES (?,?)", pair)
+            else:
+                self.db.execute(
+                    "DELETE FROM friends WHERE user_id=? AND friend_id=?", pair
+                )
+            return self.friends(uid)
+
+    def ranked_wins(self, uid):
+        with self.lock:
+            return self.db.execute(
+                "SELECT count(*) FROM results WHERE (first_id=? AND winner=0) OR (second_id=? AND winner=1)",
+                (uid, uid),
+            ).fetchone()[0]
+
     def leaderboard(self):
         with self.lock:
             rows = self.db.execute(
@@ -637,6 +682,31 @@ def install_accounts(app, store, guard, secure, game_session, queue):
     @app.get("/api/account")
     def account(request: Request):
         return {"user": current(request)}
+
+    @app.get("/api/account/friends")
+    def friends(request: Request):
+        return {"friends": store.friends(current(request, True)["id"])}
+
+    @app.post("/api/account/friends")
+    def add_friend(body: AccountName, request: Request):
+        return {
+            "friends": store.change_friend(
+                current(request, True)["id"], body.username, add=True
+            )
+        }
+
+    @app.post("/api/account/friends/remove")
+    def remove_friend(body: AccountName, request: Request):
+        return {
+            "friends": store.change_friend(
+                current(request, True)["id"], body.username, add=False
+            )
+        }
+
+    @app.get("/api/account/achievements")
+    def achievements(request: Request):
+        user = current(request, True)
+        return {"games": user["games"], "wins": store.ranked_wins(user["id"])}
 
     @app.get("/api/account/rating-history")
     def rating_history(request: Request):

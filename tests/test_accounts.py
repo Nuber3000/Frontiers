@@ -51,6 +51,30 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["user"]
 
+    def test_friends_are_private_and_can_be_added_or_removed(self):
+        path = "/api/account/friends"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.register(self.client, "owner")
+        with TestClient(self.app, client=("198.51.100.9", 1)) as friend:
+            self.register(friend, "friend")
+            self.assertEqual(
+                self.client.post(path, json={"username": "owner"}).status_code, 404
+            )
+            self.assertEqual(
+                self.client.post(path, json={"username": "<img>"}).status_code, 422
+            )
+            for _ in range(2):
+                self.assertEqual(
+                    self.client.post(path, json={"username": "Friend"}).json(),
+                    {"friends": ["friend"]},
+                )
+            self.assertEqual(self.client.get(path).json(), {"friends": ["friend"]})
+            self.assertEqual(friend.get(path).json(), {"friends": []})
+            self.assertEqual(
+                self.client.post(path + "/remove", json={"username": "friend"}).json(),
+                {"friends": []},
+            )
+
     def test_public_leaderboard_returns_ten_ranked_players_in_order(self):
         store = self.app.state.accounts
         self.assertEqual(self.client.get("/api/leaderboard").json(), {"players": []})

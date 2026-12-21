@@ -222,6 +222,113 @@
     $("lobby-rating").hidden = !user || !!state?.tutorial_deck;
     $("lobby-rating").textContent = user ? t("Рейтинг: {0}", user.rating) : "";
   }
+  function renderDashboard() {
+    const user = window.FrontiersAccounts.user;
+    $("landing").classList.toggle("account-home", !!user);
+    $("player-dashboard").hidden = !user;
+    const leaderboard = $("leaderboard-button");
+    const actions = user ? $("dashboard-actions") : document.querySelector(".entry-actions");
+    if (leaderboard.parentElement !== actions) {
+      leaderboard.classList.toggle("text-button", !user);
+      actions.append(leaderboard);
+    }
+    if (!user) return;
+    $("dashboard-player-name").textContent = user.username;
+    $("dashboard-rating").textContent = t("Рейтинг: {0}", user.rating);
+    $("dashboard-games").textContent = t("Рейтинговые матчи: {0}", user.games);
+  }
+
+  async function showFriends() {
+    const content = node("section", "profile-dialog");
+    const status = node("p", "muted", t("Загрузка…"));
+    status.setAttribute("role", "status");
+    content.append(node("h2", "", t("Друзья")),
+      node("p", "muted", t("Список виден только вам. Добавление не отправляет уведомление.")), status);
+    showInfo(content);
+    try {
+      const path = "/api/account/friends";
+      const {friends} = await api(path, undefined, AbortSignal.timeout(6000));
+      const form = node("form", "save-deck-form");
+      const username = node("input");
+      username.id = "friend-username";
+      username.autocomplete = "off";
+      username.required = true;
+      username.minLength = 3;
+      username.maxLength = 24;
+      username.pattern = "[A-Za-z0-9_]+";
+      const label = node("label", "", t("Имя аккаунта друга"));
+      label.htmlFor = username.id;
+      const add = node("button", "primary", t("Добавить друга"));
+      add.type = "submit";
+      form.append(label, username, add);
+      const list = node("ul", "dashboard-list");
+      content.append(form, list);
+
+      let saving = false;
+      async function change(url, name) {
+        if (saving) return;
+        saving = true;
+        add.disabled = true;
+        status.textContent = "";
+        try {
+          const result = await api(url, {username: name}, AbortSignal.timeout(6000));
+          renderFriends(result.friends);
+          if (url === path) username.value = "";
+        } catch (error) {
+          status.textContent = i18n.errorText(error.message);
+        } finally {
+          saving = false;
+          add.disabled = false;
+        }
+      }
+      function renderFriends(names) {
+        status.textContent = names.length ? "" : t("В списке пока нет друзей.");
+        list.replaceChildren(...names.map(name => {
+          const row = node("li");
+          const remove = button(t("Удалить"), () => change(path + "/remove", name));
+          remove.setAttribute("aria-label", t("Удалить из друзей: {0}", name));
+          row.append(node("strong", "", name), remove);
+          return row;
+        }));
+      }
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (form.reportValidity()) change(path, username.value.trim());
+      });
+      renderFriends(friends);
+    } catch (error) {
+      status.textContent = navigator.onLine ? i18n.errorText(error.message) : t("Для списка друзей нужен интернет.");
+    }
+  }
+
+  async function showAchievements() {
+    const content = node("section", "profile-dialog");
+    const status = node("p", "muted", t("Загрузка…"));
+    status.setAttribute("role", "status");
+    content.append(node("h2", "", t("Достижения")), status);
+    showInfo(content);
+    try {
+      const {games, wins} = await api("/api/account/achievements", undefined, AbortSignal.timeout(6000));
+      const list = node("ul", "dashboard-list");
+      for (const [label, progress, goal] of [
+        ["Сыграть первый рейтинговый матч", games, 1],
+        ["Одержать первую рейтинговую победу", wins, 1],
+        ["Сыграть 10 рейтинговых матчей", games, 10],
+        ["Одержать 5 рейтинговых побед", wins, 5],
+      ]) {
+        const row = node("li");
+        const achieved = progress >= goal;
+        row.append(node("strong", "", t(label)), node("span", achieved ? "achievement-earned" : "muted",
+          achieved ? t("Получено") : String(progress) + " / " + goal));
+        list.append(row);
+      }
+      status.hidden = true;
+      content.append(list);
+    } catch (error) {
+      status.textContent = navigator.onLine ? i18n.errorText(error.message) : t("Для просмотра достижений нужен интернет.");
+    }
+  }
+
   function showLeaderboard() {
     const content = node("section", "profile-dialog leaderboard");
     const title = node("h2", "", t("Таблица лидеров"));
@@ -312,7 +419,7 @@
   }
   function showSavedDecks() {
     const content = node("section", "profile-dialog saved-decks");
-    const locked = state.seats[state.me].ready || busy;
+    const locked = !!state?.seats[state.me].ready || busy;
     content.append(node("h2", "", t("Мои колоды")), node("p", "muted", window.FrontiersAccounts.user ? (document.documentElement.lang === "en" ? "Decks are saved to your account. Up to 50 decks, including drafts." : "Колоды сохраняются в аккаунте. До 50 колод, включая незаконченные.") : t("Состав и лидер сохраняются в этом браузере. Можно хранить до 50 именованных колод, включая незаконченные. Для матча нужно минимум 22 отряда.")));
     const form = node("form", "save-deck-form"), label = node("label", "", t("Название новой колоды"));
     const name = node("input"); name.id = "saved-deck-name"; name.maxLength = 40; name.required = true;
@@ -503,6 +610,7 @@
       leader = next.my_leader;
     }
     if (freshRoom) {
+      editingDeck = false;
       activeSavedDeck = null;
       if (!next.tutorial_deck && !next.seats[next.me].ready && (!next.game || next.game.phase === "finished")) {
         const draft = profile.draft();
@@ -975,31 +1083,47 @@
     content.append(list); showInfo(content, "intel");
   }
 
+  let editingDeck = false;
+  function openDeckEditor() {
+    if (!profile || !window.FrontiersAccounts.user || state || busy || matchSearch) return;
+    const draft = profile.draft() || Object.values(catalog.decks).find(item => item.faction === "burgundy");
+    deck = [...draft.cards];
+    leader = draft.leader || catalog.factions[draft.faction].default_leader;
+    activeSavedDeck = null;
+    editingDeck = true;
+    render();
+  }
+
   function render() {
     if (window.FrontiersNavigation.articleActive) return;
     if (!state?.tutorial_deck) tutorial?.endDeck();
     const active = !!(state?.game && (state.game.phase !== "finished" || !resultDismissed));
     const wasActive = document.body.classList.contains("in-match");
     document.body.classList.toggle("in-match", active);
-    document.body.classList.toggle("in-room", !!state);
-    document.body.classList.toggle("in-lobby", !!state && !active);
+    const roomVisible = !!state || editingDeck;
+    document.body.classList.toggle("in-room", roomVisible);
+    document.body.classList.toggle("in-lobby", roomVisible && !active);
     if (!active) weatherEffects.clear();
-    (state ? $("room-status") : document.querySelector(".topbar")).append($("connection"));
+    (roomVisible ? $("room-status") : document.querySelector(".topbar")).append($("connection"));
     const controls = $("display-controls");
-    const toolbar = document.querySelector(state ? ".toolbar-actions" : ".topbar");
+    const toolbar = document.querySelector(roomVisible ? ".toolbar-actions" : ".topbar");
     if (controls.parentElement !== toolbar) toolbar.append(controls);
     $("language-button").hidden = active;
     if (active && !wasActive) window.scrollTo(0, 0);
-    $("landing").hidden = !!state;
-    $("room").hidden = !state;
-    if (!state) {
+    renderDashboard();
+    $("landing").hidden = roomVisible;
+    $("room").hidden = !roomVisible;
+    if (!roomVisible) {
       closePresentation();
       tutorial?.render(null);
       return;
     }
-    $("room-label").textContent = state.tutorial_deck ? t("Обучение") : localWorker ? t(state.code) : state.code;
-    $("copy-invite").hidden = active || !!localWorker || !!state.tutorial_deck;
-    $("match-history").hidden = active || !!state.tutorial_deck;
+    $("room-heading-prefix").hidden = editingDeck;
+    $("room-label").textContent = editingDeck ? t("Редактор колоды")
+      : state.tutorial_deck ? t("Обучение") : localWorker ? t(state.code) : state.code;
+    $("leave-view").textContent = editingDeck ? t("Назад") : "Frontiers";
+    $("copy-invite").hidden = editingDeck || active || !!localWorker || !!state.tutorial_deck;
+    $("match-history").hidden = editingDeck || active || !!state.tutorial_deck;
     $("lobby").hidden = !!active;
     $("arena").hidden = !active;
     if (active) renderGame(); else { closeChoice(); closeMulligan(); closeLeaderPreview(); renderLobby(); }
@@ -1007,8 +1131,8 @@
   }
   function renderLobby() {
     renderLobbyRating();
-    const mine = state.seats[state.me];
-    const locked = mine.ready || busy;
+    const mine = state?.seats[state.me];
+    const locked = !!mine?.ready || busy;
     const faction = factionKey(), info = factionInfo();
     document.body.dataset.faction = faction;
     $("faction-select").value = faction;
@@ -1037,7 +1161,7 @@
     }
     document.querySelector(".leader-portrait > div").textContent = info.leader;
     const seats = [];
-    for (let index = 0; index < 2; index++) {
+    for (let index = 0; state && index < 2; index++) {
       const seat = state.seats[index];
       const item = node("div", `seat ${seat ? "" : "waiting"}`);
       item.append(node("span", "seat-avatar", seat ? seat.name[0].toUpperCase() : "+"));
@@ -1048,6 +1172,7 @@
       if (seat?.ready) item.append(node("span", "ready-dot", "✓"));
       seats.push(item);
     }
+    $("seats").hidden = editingDeck;
     $("seats").replaceChildren(...seats);
     $("leader-select").value = leader;
     document.querySelector(".leader-portrait .leader-art").replaceWith(leaderPortrait(leader));
@@ -1082,11 +1207,11 @@
         const controls = node("div", "card-adjust");
         const adjust = button(inDeck ? "−" : "+", () => {
           const kind = inDeck ? "remove" : "add";
-          if (state.tutorial_deck && !tutorial.allowDeckAction(kind, card.key)) return;
+          if (state?.tutorial_deck && !tutorial.allowDeckAction(kind, card.key)) return;
           const before = deck.length;
           if (inDeck) deck.splice(deck.indexOf(card.key), 1); else deck.push(card.key);
           deckChanged();
-          if (state.tutorial_deck) tutorial.deckAction(kind, {before, after: deck.length, key: card.key});
+          if (state?.tutorial_deck) tutorial.deckAction(kind, {before, after: deck.length, key: card.key});
         });
         adjust.disabled = locked || (!inDeck && deck.length >= 60);
         adjust.setAttribute("aria-label", `${inDeck ? t("Убрать") : t("Добавить")}: ${cardName(card)}`);
@@ -1103,6 +1228,9 @@
     $("deck-stats").replaceChildren(...stats.map(([label, value, mode]) => {
       const pair = node("div", mode); pair.append(node("dt", "", label), node("dd", "", String(value))); return pair;
     }));
+    $("ready-button").hidden = editingDeck;
+    $("ready-hint").hidden = editingDeck;
+    if (editingDeck) return;
     $("ready-button").disabled = busy || !connected || (!mine.ready && !valid);
     $("ready-button").textContent = localWorker ? (state.game ? t("Реванш с ботом") : t("Начать матч с ботом"))
       : mine.ready ? t("Отменить готовность") : state.game ? t("Готов к реваншу") : t("Готов к матчу");
@@ -1870,6 +1998,7 @@
 
   function disableEntry(disabled) {
     $("landing-history").disabled = !profile;
+    $("dashboard-decks").disabled = disabled || !!matchSearch;
     $("tutorial-offer-start").disabled = $("tutorial-button").disabled = $("create-room").disabled = $("join-room").disabled = $("play-bot").disabled = disabled || !!matchSearch;
     $("player-name").disabled = !!matchSearch;
     $("find-match").disabled = disabled || !!matchSearch?.cancelling;
@@ -2098,9 +2227,12 @@
     pollMatchSearch(matchSearch, {name});
   }
   window.addEventListener("frontiers:decks-updated", () => {
-    if (state && !state.game && !busy) renderLobby();
+    if ((editingDeck || (state && !state.game)) && !busy) renderLobby();
   });
-  window.addEventListener("frontiers:account-updated", renderLobbyRating);
+  window.addEventListener("frontiers:account-updated", () => {
+    renderDashboard();
+    renderLobbyRating();
+  });
   function refreshLanguage() {
     window.FrontiersAccounts.localize();
     window.FrontiersRoomCounter.localize();
@@ -2155,6 +2287,9 @@
   });
   $("landing-history").addEventListener("click", () => { if (profile) showMatchHistory(); });
   $("leaderboard-button").addEventListener("click", showLeaderboard);
+  $("dashboard-decks").addEventListener("click", openDeckEditor);
+  $("dashboard-friends").addEventListener("click", showFriends);
+  $("dashboard-achievements").addEventListener("click", showAchievements);
   $("match-history").addEventListener("click", showMatchHistory);
   $("saved-decks").addEventListener("click", showSavedDecks);
   $("collection-filter").addEventListener("change", renderLobby);
@@ -2240,7 +2375,7 @@
     catch { const content = node("div"); content.append(node("h2", "", t("Приглашение другу"))); const input = node("input"); input.value = invite; input.readOnly = true; content.append(input); showInfo(content); input.select(); }
   });
   $("leave-view").addEventListener("click", () => {
-    disconnect(); state = null; selected = null; swaps.clear(); dirtyDeck = false;
+    disconnect(); state = null; editingDeck = false; selected = null; swaps.clear(); dirtyDeck = false;
     try { localStorage.removeItem("frontiers.room"); } catch {}
     history.replaceState(null, "", gameHomePath()); closeChoice(); status("Карточная дуэль для двоих"); render();
   });
@@ -2357,11 +2492,14 @@
       catalogSource = await api("/api/catalog");
       profile = await window.FrontiersAccounts.attach(new window.FrontiersProfile(catalogSource), api, showInfo, toast, catalogSource);
       await window.FrontiersAccounts.importLink(profile);
+      const user = window.FrontiersAccounts.user;
+      if (user && !$("player-name").value) $("player-name").value = user.username;
       localizeCatalog();
       tutorial = new window.FrontiersTutorial({begin: beginDeckTutorial, prepare: prepareTutorial, start: startTutorial,
         cancel: () => { if (!state?.tutorial) disconnect(); if (state?.tutorial_deck) tutorial.renderDeck(); }, exit: () => $("leave-view").click()});
       $("tutorial-button").disabled = false;
       disableEntry(false);
+      render();
       const code = (invite || readStorage("frontiers.room") || "").toUpperCase();
       if (code && navigator.onLine) {
         try { const saved = await api(`/api/rooms/${encodeURIComponent(code)}`); receive(saved); connect(saved.code); }

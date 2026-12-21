@@ -62,6 +62,18 @@
         <div class="feature-line"><span>2 игрока</span><span>3 боевые линии</span><span>До 3 раундов</span></div>
         <!-- SEO_NAV -->
       </div>
+      <section id="player-dashboard" class="player-dashboard" aria-labelledby="player-dashboard-title" hidden>
+        <header class="player-dashboard-header">
+          <h1 id="player-dashboard-title">Кабинет игрока</h1>
+          <p id="dashboard-player-name" class="dashboard-player-name"></p>
+          <div class="dashboard-stats"><span id="dashboard-rating"></span><span id="dashboard-games"></span></div>
+        </header>
+        <div id="dashboard-actions" class="dashboard-actions">
+          <button id="dashboard-decks" class="primary" type="button" disabled>Составить колоду</button>
+          <button id="dashboard-friends" type="button" aria-haspopup="dialog">Друзья</button>
+          <button id="dashboard-achievements" type="button" aria-haspopup="dialog">Достижения</button>
+        </div>
+      </section>
       <form id="entry-form" class="entry-panel panel" novalidate>
         <div class="entry-heading"><h2>Начать игру</h2><div id="account-control"></div></div>
         <span id="online-rooms" class="landing-room-count" role="status">Комнат в сети: —</span>
@@ -81,7 +93,7 @@
       </form>
     </section>
     <section id="room" hidden>
-      <div class="room-toolbar"><div><button id="leave-view" class="room-brand" type="button" aria-label="Frontiers — на главную">Frontiers</button><h2>Комната <span id="room-label"></span></h2></div><span id="room-status"></span><div class="toolbar-actions"><button id="match-history" type="button">История матчей</button><button id="copy-invite" type="button">Скопировать приглашение</button></div></div>
+      <div class="room-toolbar"><div><button id="leave-view" class="room-brand" type="button" aria-label="Frontiers — на главную">Frontiers</button><h2><span id="room-heading-prefix">Комната</span> <span id="room-label"></span></h2></div><span id="room-status"></span><div class="toolbar-actions"><button id="match-history" type="button">История матчей</button><button id="copy-invite" type="button">Скопировать приглашение</button></div></div>
       <section id="lobby" class="lobby">
         <header class="faction-heading"><span class="faction-crest" aria-hidden="true">⚜</span><div><label class="sr-only" for="faction-select">Фракция</label><select id="faction-select" aria-label="Фракция"></select><h1 id="faction-name">Королевство Бургундия</h1><p id="faction-description">После каждого выигранного раунда возьмите карту из своей колоды.</p><p id="lobby-rating" class="lobby-rating" hidden></p></div></header>
         <section class="card-library collection-panel" aria-labelledby="collection-title">
