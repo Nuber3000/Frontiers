@@ -185,6 +185,7 @@ def password_hash(password, salt):
     )
 
 
+FACTION_GOAL = 100
 ACHIEVEMENTS = [
     ("games", 1),
     ("wins", 1),
@@ -247,6 +248,27 @@ class Accounts:
                     FROM match_history h,json_each(h.summary,'$.rounds') r
                     WHERE h.verified=1 GROUP BY h.user_id
                     ON CONFLICT(user_id) DO UPDATE SET strength=excluded.strength""")
+            if not self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='faction_stats'"
+            ).fetchone():
+                if not self.db.in_transaction:
+                    self.db.execute("BEGIN")
+                # A verified summary always lists the account's own side first.
+                # Ranked totals are already permanent in users and player_records.
+                self.db.execute("""CREATE TABLE faction_stats(
+                    user_id TEXT NOT NULL REFERENCES users(id), faction TEXT NOT NULL,
+                    games INTEGER NOT NULL, casual_games INTEGER NOT NULL, casual_wins INTEGER NOT NULL,
+                    PRIMARY KEY(user_id, faction))""")
+                self.db.execute("""CREATE TABLE credited_matches(
+                    match_id TEXT PRIMARY KEY) WITHOUT ROWID""")
+                self.db.execute("""INSERT INTO credited_matches
+                    SELECT DISTINCT substr(id,1,length(id)-2) FROM match_history WHERE verified=1""")
+                self.db.execute("""INSERT INTO faction_stats
+                    SELECT h.user_id,json_extract(h.summary,'$.players[0].faction'),count(*),
+                           sum(r.match_id IS NULL),
+                           sum(r.match_id IS NULL AND json_extract(h.summary,'$.outcome')='victory')
+                    FROM match_history h LEFT JOIN results r ON r.match_id=substr(h.id,1,length(h.id)-2)
+                    WHERE h.verified=1 GROUP BY 1,2""")
             self.db.execute("PRAGMA user_version=1")
         if path != ":memory:":
             os.chmod(path, 0o600)
@@ -486,17 +508,73 @@ class Accounts:
                 f"SELECT count(*), {totals} FROM users LEFT JOIN player_records ON user_id=id",
                 [goal for _, goal in ACHIEVEMENTS],
             ).fetchone()
+            played = dict(
+                self.db.execute(
+                    "SELECT faction,games FROM faction_stats WHERE user_id=?", (uid,)
+                )
+            )
+            unlocked = dict(
+                self.db.execute(
+                    "SELECT faction,count(*) FROM faction_stats WHERE games>=? GROUP BY faction",
+                    (FACTION_GOAL,),
+                )
+            )
+        items = [
+            {
+                "metric": metric,
+                "goal": goal,
+                "progress": player[metric],
+                "percent": round(100 * (count or 0) / population, 2),
+            }
+            for (metric, goal), count in zip(ACHIEVEMENTS, counts)
+        ]
+        for key, faction in FACTIONS.items():
+            if faction.get("playable"):
+                items.append(
+                    {
+                        "metric": "faction",
+                        "faction": key,
+                        "goal": FACTION_GOAL,
+                        "progress": played.get(key, 0),
+                        "percent": round(100 * unlocked.get(key, 0) / population, 2),
+                    }
+                )
+        return {**dict(player), "achievements": items}
+
+    def friend_profile(self, uid, username):
+        with self.lock:
+            peer = self.db.execute(
+                """SELECT u.id,u.username,u.rating FROM users u
+                   JOIN friendships f ON (f.sender=? AND f.recipient=u.id)
+                                      OR (f.recipient=? AND f.sender=u.id)
+                   WHERE u.username=? AND f.accepted=1""",
+                (uid, uid, username.lower()),
+            ).fetchone()
+            if not peer:
+                raise RoomError("Профиль доступен только друзьям.", 404)
+            stats = self.achievements(peer["id"])
+            casual_games, casual_wins = self.db.execute(
+                """SELECT coalesce(sum(casual_games),0),coalesce(sum(casual_wins),0)
+                   FROM faction_stats WHERE user_id=?""",
+                (peer["id"],),
+            ).fetchone()
+        games = stats["games"] + casual_games
+        wins = stats["wins"] + casual_wins
+        earned = [
+            {
+                key: item[key]
+                for key in ("metric", "goal", "faction", "percent")
+                if key in item
+            }
+            for item in stats["achievements"]
+            if item["progress"] >= item["goal"]
+        ]
         return {
-            **dict(player),
-            "achievements": [
-                {
-                    "metric": metric,
-                    "goal": goal,
-                    "progress": player[metric],
-                    "percent": round(100 * (count or 0) / population, 2),
-                }
-                for (metric, goal), count in zip(ACHIEVEMENTS, counts)
-            ],
+            "username": peer["username"],
+            "rating": peer["rating"],
+            "games": games,
+            "win_rate": round(100 * wins / games, 2) if games else None,
+            "achievements": earned,
         }
 
     def leaderboard(self):
@@ -600,7 +678,16 @@ class Accounts:
         try:
             with self.lock, self.db:
                 ids = [seat.account_id for seat in room.seats]
-                if room.ranked and all(ids) and ids[0] != ids[1]:
+                if not any(ids):
+                    return
+                # A retry cannot award credit twice, even after history is trimmed.
+                if not self.db.execute(
+                    "INSERT INTO credited_matches(match_id) VALUES(?) ON CONFLICT DO NOTHING",
+                    (game.match_id,),
+                ).rowcount:
+                    return
+                ranked = room.ranked and all(ids) and ids[0] != ids[1]
+                if ranked:
                     self._record_rating(ids, game)
                 finished_at = time.time_ns() // 1_000_000
                 for side, uid in enumerate(ids):
@@ -616,6 +703,18 @@ class Accounts:
                         """INSERT INTO player_records(user_id,strength) VALUES(?,?)
                            ON CONFLICT(user_id) DO UPDATE SET strength=max(strength,excluded.strength)""",
                         (uid, peak),
+                    )
+                    self.db.execute(
+                        """INSERT INTO faction_stats(user_id,faction,games,casual_games,casual_wins)
+                           VALUES(?,?,1,?,?) ON CONFLICT(user_id,faction) DO UPDATE SET
+                           games=games+1,casual_games=casual_games+excluded.casual_games,
+                           casual_wins=casual_wins+excluded.casual_wins""",
+                        (
+                            uid,
+                            LEADERS[game.players[side].leader]["faction"],
+                            not ranked,
+                            not ranked and game.winner == side,
+                        ),
                     )
                     order = (side, 1 - side)
                     self._save_history(

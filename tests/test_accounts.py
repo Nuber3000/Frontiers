@@ -177,9 +177,9 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(
             (stats["games"], stats["wins"], stats["strength"]), (1, 1, 400)
         )
-        self.assertEqual(len(stats["achievements"]), 9)
+        self.assertEqual(len(stats["achievements"]), 14)
         self.assertEqual(
-            [a["percent"] for a in stats["achievements"]],
+            [a["percent"] for a in stats["achievements"] if a["metric"] != "faction"],
             [100, 50, 0, 0, 50, 50, 50, 50, 0],
         )
         room.ranked = False
@@ -188,9 +188,11 @@ class AccountTests(unittest.TestCase):
         store.result(room, game)
         self.assertEqual(store.achievements(peer)["wins"], 0)
         self.assertEqual(store.achievements(peer)["achievements"][4]["percent"], 100)
-        self.assertEqual(store.achievements(uid)["achievements"][-1]["percent"], 50)
+        self.assertEqual(store.achievements(uid)["achievements"][8]["percent"], 50)
         with store.lock, store.db:
             store.db.execute("DROP TABLE player_records")
+            store.db.execute("DROP TABLE faction_stats")
+            store.db.execute("DROP TABLE credited_matches")
             store.db.execute(
                 "UPDATE match_history SET verified=0 WHERE id=?", ("d" * 32 + ":0",)
             )
@@ -199,8 +201,106 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(upgraded.achievements(uid)["strength"], 200)
             self.assertEqual(upgraded.achievements(uid)["wins"], 1)
             self.assertEqual(upgraded.achievements(peer)["strength"], 100)
+            # Ignore imports and count the ranked match only once.
+            self.assertEqual(
+                [
+                    tuple(row)
+                    for row in upgraded.db.execute(
+                        "SELECT games,casual_games,casual_wins FROM faction_stats ORDER BY games"
+                    )
+                ],
+                [(1, 0, 0), (2, 1, 1)],
+            )
         finally:
             upgraded.db.close()
+
+    def test_friend_profile_requires_consent_and_only_shows_earned_achievements(self):
+        path = "/api/account/friends"
+        profile = path + "/Other/profile"
+        self.assertEqual(self.client.get(profile).status_code, 401)
+        owner = self.register(self.client, "viewer")
+        with TestClient(self.app, client=("198.51.100.8", 1)) as friend:
+            peer = self.register(friend, "other")
+            self.assertEqual(self.client.get(profile).status_code, 404)
+            self.client.post(path, json={"username": "other"})
+            self.assertEqual(self.client.get(profile).status_code, 404)
+            friend.post(path + "/accept", json={"username": "viewer"})
+            self.assertEqual(
+                self.client.get(profile).json(),
+                {
+                    "username": "other",
+                    "games": 0,
+                    "win_rate": None,
+                    "rating": 1000,
+                    "achievements": [],
+                },
+            )
+            room = SimpleNamespace(
+                ranked=True,
+                seats=[SimpleNamespace(account_id=i["id"]) for i in (owner, peer)],
+            )
+            store = self.app.state.accounts
+            store.result(room, completed_game("1" * 32, 1))
+            room.ranked = False
+            store.result(room, completed_game("2" * 32, None))
+            store.result(room, completed_game("3" * 32, 1))
+            response = self.client.get(profile)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertEqual(
+                response.json(),
+                {
+                    "username": "other",
+                    "games": 3,
+                    "win_rate": 66.67,
+                    "rating": 1012,
+                    "achievements": [
+                        {"metric": "games", "goal": 1, "percent": 100},
+                        {"metric": "wins", "goal": 1, "percent": 50},
+                    ],
+                },
+            )
+            friend.post(path + "/remove", json={"username": "viewer"})
+            self.assertEqual(self.client.get(profile).status_code, 404)
+
+    def test_faction_milestones_survive_trimming_and_retries(self):
+        uid = self.register(self.client, "factions")["id"]
+        store = self.app.state.accounts
+        room = SimpleNamespace(
+            ranked=False,
+            seats=[SimpleNamespace(account_id=None), SimpleNamespace(account_id=uid)],
+        )
+        game = completed_game("0" * 32, 1)
+
+        def milestones(db):
+            return {
+                a["faction"]: (a["progress"], a["percent"])
+                for a in db.achievements(uid)["achievements"]
+                if a["metric"] == "faction"
+            }
+
+        leaders = {
+            "burgundy": "sun",
+            "skone": "skone_resilience",
+            "shiron": "shiron_hand",
+            "ellifarn": "ellifarn_trade",
+            "udul": "udul_rite",
+        }
+        self.assertEqual(set(milestones(store)), set(leaders))
+        for index, (faction, leader) in enumerate(leaders.items()):
+            game.players[1].leader = leader
+            for number in range(100):
+                if number == 99:
+                    self.assertEqual(milestones(store)[faction], (99, 0))
+                game.match_id = f"{index * 100 + number:032x}"
+                store.result(room, game)
+            self.assertEqual(milestones(store)[faction], (100, 100))
+        self.assertEqual(len(store.match_history(uid)), 100)
+        reopened = Accounts(self.path)
+        try:
+            reopened.result(room, completed_game("0" * 32, 1))
+            self.assertEqual(milestones(reopened), dict.fromkeys(leaders, (100, 100)))
+        finally:
+            reopened.db.close()
 
     def test_public_leaderboard_returns_ten_ranked_players_in_order(self):
         store = self.app.state.accounts
