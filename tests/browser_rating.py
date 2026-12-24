@@ -96,8 +96,27 @@ def run(channel, output):
                 first.locator("#dashboard-friends").click()
                 first.locator("#friend-username").fill("rating_1")
                 first.locator(".save-deck-form button").click()
-                expect(first.locator(".dashboard-list strong")).to_have_text("rating_1")
+                expect(first.locator(".outgoing strong")).to_have_text("rating_1")
+                second = pages[1]
+                second.locator("#dashboard-friends").click()
+                expect(second.locator(".incoming strong")).to_have_text("rating_0")
+                second.locator(".incoming .primary").click()
+                expect(second.locator(".friends small")).to_have_text("Online")
                 first.locator("#close-info").click()
+                first.locator("#dashboard-friends").click()
+                expect(first.locator(".friends small")).to_have_text("В сети")
+                first.locator(".friends .primary").click()
+                expect(first.locator("#ready-hint")).to_contain_text(
+                    "Приглашение отправлено"
+                )
+                expect(second.locator(".invites .primary")).to_be_visible(timeout=16000)
+                second.locator(".invites .primary").click()
+                expect(second.locator("#room-label")).to_have_text(
+                    first.locator("#room-label").inner_text()
+                )
+                for page in pages:
+                    expect(page.locator("#seats .seat:not(.waiting)")).to_have_count(2)
+                    page.locator("#leave-view").click()
                 for index, page in enumerate(pages):
                     page.locator("#player-name").fill(f"Player {index}")
                     page.locator("#find-match").click()
@@ -332,6 +351,19 @@ def run(channel, output):
                 mobile.locator("#close-info").click()
                 mobile.locator("#dashboard-achievements").click()
                 expect(mobile.locator(".achievement-earned")).to_have_count(2)
+                expect(mobile.locator(".dashboard-list li")).to_have_count(9)
+                expect(mobile.locator(".dashboard-list li").last).to_contain_text(
+                    "500 силы"
+                )
+                expect(mobile.locator(".dashboard-list li").first).to_contain_text(
+                    "100% игроков"
+                )
+                assert mobile.locator("#info-dialog").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth + 1"
+                )
+                mobile.locator("#info-dialog").screenshot(
+                    path=str(output / "achievements-mobile.png")
+                )
                 expect(mobile.locator(".dashboard-list")).to_contain_text(
                     "Одержать первую рейтинговую победу"
                 )

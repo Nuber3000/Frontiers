@@ -51,29 +51,156 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["user"]
 
-    def test_friends_are_private_and_can_be_added_or_removed(self):
+    def test_friend_requests_consent_duel_and_removal(self):
         path = "/api/account/friends"
+        duels = "/api/account/duels"
         self.assertEqual(self.client.get(path).status_code, 401)
-        self.register(self.client, "owner")
-        with TestClient(self.app, client=("198.51.100.9", 1)) as friend:
-            self.register(friend, "friend")
-            self.assertEqual(
-                self.client.post(path, json={"username": "owner"}).status_code, 404
-            )
+        self.app.state.abuse.limits["create"] = (10, 10)
+        owner = self.register(self.client, "owner")
+        with (
+            TestClient(self.app, client=("198.51.100.9", 1)) as friend,
+            TestClient(self.app) as guest,
+        ):
+            peer = self.register(friend, "friend")
+            sender = {"username": "owner"}
+            target = {"username": "Friend"}
+            store = self.app.state.accounts
+            with store.lock, store.db:
+                store.db.execute(
+                    "INSERT INTO friends VALUES (?,?)", (owner["id"], peer["id"])
+                )
+            self.assertEqual(self.client.get(path).json()["saved"], ["friend"])
+            self.assertEqual(friend.get(path).json()["incoming"], [])
+            self.assertEqual(self.client.post(path, json=sender).status_code, 404)
             self.assertEqual(
                 self.client.post(path, json={"username": "<img>"}).status_code, 422
             )
             for _ in range(2):
-                self.assertEqual(
-                    self.client.post(path, json={"username": "Friend"}).json(),
-                    {"friends": ["friend"]},
-                )
-            self.assertEqual(self.client.get(path).json(), {"friends": ["friend"]})
-            self.assertEqual(friend.get(path).json(), {"friends": []})
+                response = self.client.post(path, json=target).json()
+                self.assertEqual(response["outgoing"], ["friend"])
+                self.assertEqual(response["friends"], [])
+            self.assertEqual(friend.get(path).json()["incoming"], ["owner"])
             self.assertEqual(
-                self.client.post(path + "/remove", json={"username": "friend"}).json(),
-                {"friends": []},
+                self.client.post(path + "/accept", json=target).status_code, 404
             )
+            self.assertEqual(self.client.post(duels, json=target).status_code, 403)
+            self.assertEqual(
+                friend.post(path + "/remove", json=sender).json()["incoming"], []
+            )
+            self.assertEqual(self.client.get(path).json()["outgoing"], [])
+            self.client.post(path, json=target)
+            data = friend.post(path + "/accept", json=sender).json()
+            self.assertEqual(data["friends"], [{"name": "owner", "online": True}])
+            self.assertEqual(
+                self.client.get(path).json()["friends"],
+                [{"name": "friend", "online": True}],
+            )
+            with patch("frontiers.social.time") as clock:
+                clock.monotonic.return_value = 10**12
+                self.assertFalse(self.client.get(path).json()["friends"][0]["online"])
+                self.assertEqual(self.client.post(duels, json=target).status_code, 409)
+            friend.get(path)
+            for action in ("decline", "expire", "play", "unfriend"):
+                response = self.client.post(duels, json=target)
+                self.assertEqual(response.status_code, 201, response.text)
+                code = response.json()["code"]
+                join = f"/api/rooms/{code}/join"
+                with self.client.websocket_connect(f"/ws/rooms/{code}") as ws:
+                    ws.receive_json()
+                    self.assertEqual(
+                        friend.get(path).json()["invites"],
+                        [{"name": "owner", "code": code}],
+                    )
+                    self.assertEqual(
+                        guest.post(join, json={"name": "intruder"}).status_code, 403
+                    )
+                    if action == "decline":
+                        self.assertEqual(
+                            friend.post(f"{duels}/{code}/decline", json=sender).json()[
+                                "invites"
+                            ],
+                            [],
+                        )
+                        self.assertEqual(
+                            self.app.state.rooms.get(code).view(0)["duel"], "declined"
+                        )
+                    elif action == "expire":
+                        self.app.state.rooms.get(code).duel.expires = 0
+                    elif action == "unfriend":
+                        friend.post(path + "/remove", json=sender)
+                        self.assertEqual(self.client.get(path).json()["friends"], [])
+                    joined = friend.post(join, json={"name": "friend"})
+                    if action == "play":
+                        self.assertEqual(joined.status_code, 200)
+                        self.assertFalse(joined.json()["ranked"])
+                        self.assertEqual(joined.json()["me"], 1)
+                    else:
+                        self.assertEqual(joined.status_code, 403)
+                    self.assertEqual(friend.get(path).json()["invites"], [])
+
+    def test_strength_peak_survives_execution_then_concession(self):
+        from test_engine import fixture, put
+
+        uid = self.register(self.client, "peak")["id"]
+        room = self.app.state.rooms.create("owner", "Peak", account_id=uid)
+        room.join("peer", "Other")
+        room.game = fixture(["knight"], ["scorch"])
+        for _ in range(19):
+            put(room.game, 0, "knight")
+        card = room.game.players[0].hand[0]
+        room.apply(0, {"type": "play", "card_id": card.id, "row": "melee"}, 0)
+        self.assertEqual(room.game.total(0), 100)
+        scorch = room.game.players[1].hand[0]
+        room.apply(1, {"type": "play", "card_id": scorch.id}, 1)
+        self.assertEqual(room.game.total(0), 0)
+        room.apply(0, {"type": "concede"}, 2)
+        self.assertEqual(self.app.state.accounts.achievements(uid)["strength"], 100)
+
+    def test_achievement_peaks_percentages_and_legacy_history(self):
+        path = "/api/account/achievements"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        uid = self.register(self.client, "scores")["id"]
+        store = self.app.state.accounts
+        peer = store.authenticate("other", PASSWORD, True)[1]["id"]
+        room = SimpleNamespace(
+            ranked=True, seats=[SimpleNamespace(account_id=i) for i in (uid, peer)]
+        )
+        game = completed_game("c" * 32, 0)
+        game.history = [
+            {"round": 1, "scores": [200, 99]},
+            {"round": 2, "scores": [101, 20]},
+        ]
+        game.peak_scores = (400, 99)
+        store.result(room, game)
+        store.result(room, game)
+        stats = self.client.get(path).json()
+        self.assertEqual(
+            (stats["games"], stats["wins"], stats["strength"]), (1, 1, 400)
+        )
+        self.assertEqual(len(stats["achievements"]), 9)
+        self.assertEqual(
+            [a["percent"] for a in stats["achievements"]],
+            [100, 50, 0, 0, 50, 50, 50, 50, 0],
+        )
+        room.ranked = False
+        game = completed_game("d" * 32, 1)
+        game.history = [{"round": 1, "scores": [500, 100]}]
+        store.result(room, game)
+        self.assertEqual(store.achievements(peer)["wins"], 0)
+        self.assertEqual(store.achievements(peer)["achievements"][4]["percent"], 100)
+        self.assertEqual(store.achievements(uid)["achievements"][-1]["percent"], 50)
+        with store.lock, store.db:
+            store.db.execute("DROP TABLE player_records")
+            store.db.execute(
+                "UPDATE match_history SET verified=0 WHERE id=?", ("d" * 32 + ":0",)
+            )
+        upgraded = Accounts(self.path)
+        try:
+            self.assertEqual(upgraded.achievements(uid)["strength"], 200)
+            self.assertEqual(upgraded.achievements(uid)["wins"], 1)
+            self.assertEqual(upgraded.achievements(peer)["strength"], 100)
+        finally:
+            upgraded.db.close()
 
     def test_public_leaderboard_returns_ten_ranked_players_in_order(self):
         store = self.app.state.accounts

@@ -185,6 +185,15 @@ def password_hash(password, salt):
     )
 
 
+ACHIEVEMENTS = [
+    ("games", 1),
+    ("wins", 1),
+    ("games", 10),
+    ("wins", 5),
+    *(("strength", goal) for goal in range(100, 501, 100)),
+]
+
+
 class Accounts:
     def __init__(self, path=":memory:"):
         if path != ":memory:":
@@ -201,6 +210,13 @@ class Accounts:
             self.db.executescript("""
                 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,salt BLOB NOT NULL,password BLOB NOT NULL,rating INTEGER NOT NULL DEFAULT 1000,games INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS friends(user_id TEXT NOT NULL REFERENCES users(id),friend_id TEXT NOT NULL REFERENCES users(id),PRIMARY KEY(user_id,friend_id),CHECK(user_id<>friend_id));
+                CREATE TABLE IF NOT EXISTS friendships(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sender TEXT NOT NULL REFERENCES users(id),
+                    recipient TEXT NOT NULL REFERENCES users(id),
+                    accepted INTEGER NOT NULL DEFAULT 0,
+                    CHECK(sender<>recipient), UNIQUE(sender,recipient));
+                CREATE INDEX IF NOT EXISTS friendship_recipient ON friendships(recipient);
                 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS decks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS shares(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),digest TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(user_id,digest));
@@ -215,6 +231,22 @@ class Accounts:
                 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
                 CREATE INDEX IF NOT EXISTS session_user_expiry ON sessions(user_id,expires DESC);
             """)
+            # Previously only final scores were saved. Never trust client imports.
+            if not self.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='player_records'"
+            ).fetchone():
+                self.db.execute("BEGIN")
+                self.db.execute("""CREATE TABLE player_records(
+                    user_id TEXT PRIMARY KEY REFERENCES users(id),
+                    wins INTEGER NOT NULL DEFAULT 0, strength INTEGER NOT NULL DEFAULT 0)""")
+                self.db.execute("""INSERT INTO player_records(user_id,wins)
+                    SELECT CASE winner WHEN 0 THEN first_id ELSE second_id END AS uid, count(*)
+                    FROM results WHERE winner IN (0,1) GROUP BY uid""")
+                self.db.execute("""INSERT INTO player_records(user_id,strength)
+                    SELECT h.user_id,max(json_extract(r.value,'$.scores[0]'))
+                    FROM match_history h,json_each(h.summary,'$.rounds') r
+                    WHERE h.verified=1 GROUP BY h.user_id
+                    ON CONFLICT(user_id) DO UPDATE SET strength=excluded.strength""")
             self.db.execute("PRAGMA user_version=1")
         if path != ":memory:":
             os.chmod(path, 0o600)
@@ -441,46 +473,31 @@ class Accounts:
             )
             return code
 
-    def friends(self, uid):
+    def achievements(self, uid):
+        # Column names come only from the fixed achievement catalogue.
+        totals = ", ".join(f"sum({metric} >= ?)" for metric, _ in ACHIEVEMENTS)
         with self.lock:
-            rows = self.db.execute(
-                """SELECT u.username FROM friends f JOIN users u ON u.id=f.friend_id
-                   WHERE f.user_id=? ORDER BY u.username""",
+            player = self.db.execute(
+                """SELECT games,coalesce(wins,0) wins,coalesce(strength,0) strength
+                   FROM users LEFT JOIN player_records ON user_id=id WHERE id=?""",
                 (uid,),
-            ).fetchall()
-        return [row["username"] for row in rows]
-
-    def change_friend(self, uid, username, *, add):
-        with self.lock, self.db:
-            friend = self.db.execute(
-                "SELECT id FROM users WHERE username=?", (username.lower(),)
             ).fetchone()
-            if friend is None or friend["id"] == uid:
-                raise RoomError("Укажите имя другого аккаунта.", 404)
-            pair = (uid, friend["id"])
-            if add:
-                exists = self.db.execute(
-                    "SELECT 1 FROM friends WHERE user_id=? AND friend_id=?", pair
-                ).fetchone()
-                if not exists:
-                    size = self.db.execute(
-                        "SELECT count(*) FROM friends WHERE user_id=?", (uid,)
-                    ).fetchone()[0]
-                    if size >= 100:
-                        raise RoomError("В списке уже 100 друзей.", 409)
-                    self.db.execute("INSERT INTO friends VALUES (?,?)", pair)
-            else:
-                self.db.execute(
-                    "DELETE FROM friends WHERE user_id=? AND friend_id=?", pair
-                )
-            return self.friends(uid)
-
-    def ranked_wins(self, uid):
-        with self.lock:
-            return self.db.execute(
-                "SELECT count(*) FROM results WHERE (first_id=? AND winner=0) OR (second_id=? AND winner=1)",
-                (uid, uid),
-            ).fetchone()[0]
+            population, *counts = self.db.execute(
+                f"SELECT count(*), {totals} FROM users LEFT JOIN player_records ON user_id=id",
+                [goal for _, goal in ACHIEVEMENTS],
+            ).fetchone()
+        return {
+            **dict(player),
+            "achievements": [
+                {
+                    "metric": metric,
+                    "goal": goal,
+                    "progress": player[metric],
+                    "percent": round(100 * (count or 0) / population, 2),
+                }
+                for (metric, goal), count in zip(ACHIEVEMENTS, counts)
+            ],
+        }
 
     def leaderboard(self):
         with self.lock:
@@ -589,6 +606,17 @@ class Accounts:
                 for side, uid in enumerate(ids):
                     if not uid:
                         continue
+                    peak = max(
+                        [
+                            game.peak_scores[side],
+                            *(r["scores"][side] for r in game.history),
+                        ]
+                    )
+                    self.db.execute(
+                        """INSERT INTO player_records(user_id,strength) VALUES(?,?)
+                           ON CONFLICT(user_id) DO UPDATE SET strength=max(strength,excluded.strength)""",
+                        (uid, peak),
+                    )
                     order = (side, 1 - side)
                     self._save_history(
                         uid,
@@ -645,6 +673,12 @@ class Accounts:
             "INSERT INTO rating_changes VALUES(?,?,?,?,?)",
             (game.match_id, *ratings, delta, time.time_ns()),
         )
+        if game.winner is not None:
+            self.db.execute(
+                """INSERT INTO player_records(user_id,wins) VALUES(?,1)
+                   ON CONFLICT(user_id) DO UPDATE SET wins=wins+1""",
+                (ids[game.winner],),
+            )
         for uid, change in zip(ids, (delta, -delta)):
             self.db.execute(
                 "UPDATE users SET rating=rating+?,games=games+1 WHERE id=?",
@@ -683,30 +717,10 @@ def install_accounts(app, store, guard, secure, game_session, queue):
     def account(request: Request):
         return {"user": current(request)}
 
-    @app.get("/api/account/friends")
-    def friends(request: Request):
-        return {"friends": store.friends(current(request, True)["id"])}
-
-    @app.post("/api/account/friends")
-    def add_friend(body: AccountName, request: Request):
-        return {
-            "friends": store.change_friend(
-                current(request, True)["id"], body.username, add=True
-            )
-        }
-
-    @app.post("/api/account/friends/remove")
-    def remove_friend(body: AccountName, request: Request):
-        return {
-            "friends": store.change_friend(
-                current(request, True)["id"], body.username, add=False
-            )
-        }
-
     @app.get("/api/account/achievements")
     def achievements(request: Request):
         user = current(request, True)
-        return {"games": user["games"], "wins": store.ranked_wins(user["id"])}
+        return store.achievements(user["id"])
 
     @app.get("/api/account/rating-history")
     def rating_history(request: Request):

@@ -138,3 +138,21 @@ body:not(.in-room) > footer, body:not(.in-room) #connection, body:not(.in-room) 
   #landing.account-home { height: auto; grid-template-columns: 1fr; gap: 24px; }
   .player-dashboard { padding-top: 12px; }
 }
+
+#social-notice { color: #ffda8b; border-color: var(--gold); background: #422f1e; overflow-wrap: anywhere; max-width: 480px; }
+#info-dialog:has(.social-dialog, .achievements-dialog) { width: min(660px, calc(100vw - 24px)); }
+.dashboard-list li > div { min-width: 0; }
+.dashboard-list small { display: block; margin-top: 5px; font-size: 13px; }
+.dashboard-list .online { color: #a9d399; }
+.dashboard-list .online::before { content: "● "; }
+.social-groups h3 { margin-top: 18px; color: var(--gold); }
+.social-groups .dashboard-list { margin-top: 8px; }
+.social-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.social-actions button { padding: 8px 12px; font-size: 14px; }
+.achievements-dialog .dashboard-list span { font-size: 14px; font-weight: bold; }
+@media (max-width: 560px) {
+  .social-dialog .dashboard-list li { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .social-dialog .save-deck-form { grid-template-columns: minmax(0, 1fr); }
+  .social-actions button { padding: 9px; font-size: 13px; }
+  .achievements-dialog .dashboard-list strong { font-size: 14px; }
+}

@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
+from frontiers.social import install_social, can_join
 from frontiers.accounts import Accounts, install_accounts, label
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -260,6 +261,8 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
 
     account_user = install_accounts(app, accounts, guard, cookie_secure, session, matchmaking)
 
+    install_social(app, accounts, room_store, account_user, session, admit)
+
     async def account_id(request):
         user = await run_in_threadpool(account_user, request)
         return user["id"] if user else None
@@ -369,6 +372,9 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         room = room_store.get(code)
         async with room.lock:
             room_store.get(code)
+            if room.duel and len(room.seats) == 1:
+                if not await run_in_threadpool(can_join, accounts, room, uid):
+                    raise RoomError("Приглашение недоступно.", 403)
             side = room.join(session(request, response), body.name, account_id=uid)
             return await room.broadcast(side)
 

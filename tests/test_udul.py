@@ -104,16 +104,23 @@ class UdulTests(unittest.TestCase):
         self.assertEqual(game.turn, 1)
         self.assertFalse(any("Громар" in line for line in game.view(1)["events"]))
 
-    def test_scorch_units_and_leaders_also_collect_souls(self):
+    def test_enemy_unit_and_leader_do_not_grant_souls(self):
         game = fixture(["udul_mauler"], ["udul_executioner"], "udul_souls", "ellifarn_fury")
         game.turn = 1
         put(game, 0, "udul_mauler")
         put(game, 0, "udul_spears")
         game = play(game, 1, "udul_executioner", Row.MELEE)
-        self.assertEqual(game.players[0].souls, 1)
+        self.assertEqual(game.players[0].souls, 0)
         game.turn = 1
         game = game.act(1, {"type": "leader"}, game.version)
-        self.assertEqual(game.players[0].souls, 2)
+        self.assertEqual(game.players[0].souls, 0)
+
+    def test_row_execution_only_fills_own_collector(self):
+        game = fixture(["udul_executioner"], ["udul_mauler"], "udul_souls", "udul_souls")
+        for _ in range(2):
+            put(game, 1, "knight")
+        game = play(game, 0, "udul_executioner", Row.MELEE)
+        self.assertEqual([p.souls for p in game.players], [2, 0])
 
     def test_necromancy_places_exactly_one_regular_unit_on_the_board(self):
         game = self.game("udul_necromancy")
@@ -175,7 +182,7 @@ class UdulTests(unittest.TestCase):
         self.assertEqual(game.players[0].specials[-1].row, Row.RANGED)
         self.assertFalse(game.players[0].leader_horn)
 
-    def test_souls_count_both_sides_and_all_scorch_sources(self):
+    def test_own_scorch_counts_both_sides_and_recharges_only_once_per_round(self):
         game = self.game("udul_souls", ("scorch",), ("udul_mauler",))
         self.assertNotIn({"type": "leader"}, game.legal_moves(0))
         for side in (0, 0, 1, 1):
@@ -191,6 +198,11 @@ class UdulTests(unittest.TestCase):
         for _ in range(3):
             put(game, 0, "veteran")
         game = play(game, 1, "scorch")
+        self.assertEqual(game.players[0].souls, 0)
+        game.players[0].hand.append(game._new_card("scorch"))
+        for _ in range(3):
+            put(game, 1, "knight")
+        game = play(game, 0, "scorch")
         self.assertEqual(game.players[0].souls, 3)
         game.turn = 0
         self.assertNotIn({"type": "leader"}, game.legal_moves(0))
