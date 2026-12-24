@@ -102,6 +102,15 @@ def run(channel, output):
                 expect(second.locator(".incoming strong")).to_have_text("rating_0")
                 second.locator(".incoming .primary").click()
                 expect(second.locator(".friends small")).to_have_text("Online")
+                second.locator(".friend-link").click()
+                expect(second.locator(".friend-stats dd")).to_have_text(
+                    ["1000", "0", "—"]
+                )
+                expect(second.locator(".friend-profile")).to_contain_text(
+                    "No achievements earned yet."
+                )
+                second.locator(".friend-profile .text-button").click()
+                expect(second.locator(".friends small")).to_have_text("Online")
                 first.locator("#close-info").click()
                 first.locator("#dashboard-friends").click()
                 expect(first.locator(".friends small")).to_have_text("В сети")
@@ -290,6 +299,23 @@ def run(channel, output):
                 expect(mobile.get_by_text("Ожидают синхронизации: 1.")).to_be_hidden()
                 mobile.locator("#close-info").click()
 
+                mobile.locator("#dashboard-friends").click()
+                mobile.locator(".friend-link").tap()
+                expect(mobile.locator(".friend-profile h2")).to_have_text("rating_1")
+                expect(mobile.locator(".friend-stats dd")).to_have_text(
+                    ["1012", "2", "100%"]
+                )
+                expect(
+                    mobile.locator(".friend-profile .achievement-earned")
+                ).to_have_count(2)
+                assert mobile.locator("#info-dialog").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth + 1"
+                )
+                mobile.locator("#info-dialog").screenshot(
+                    path=str(output / "friend-profile-mobile.png")
+                )
+                mobile.locator("#close-info").click()
+
                 # Play against the local bot after losing network. Reconnect to upload.
                 launch_bot(mobile)
                 mobile.locator("#ready-button").click()
@@ -351,8 +377,17 @@ def run(channel, output):
                 mobile.locator("#close-info").click()
                 mobile.locator("#dashboard-achievements").click()
                 expect(mobile.locator(".achievement-earned")).to_have_count(2)
-                expect(mobile.locator(".dashboard-list li")).to_have_count(9)
-                expect(mobile.locator(".dashboard-list li").last).to_contain_text(
+                expect(mobile.locator(".dashboard-list li")).to_have_count(14)
+                expect(
+                    mobile.locator(".dashboard-list li[data-faction]")
+                ).to_have_count(5)
+                expect(
+                    mobile.locator(".dashboard-list li[data-faction=burgundy]")
+                ).to_contain_text("2 / 100")
+                expect(
+                    mobile.locator(".dashboard-list li[data-faction=udul]")
+                ).to_contain_text("Удул Сурэг")
+                expect(mobile.locator(".dashboard-list li").nth(8)).to_contain_text(
                     "500 силы"
                 )
                 expect(mobile.locator(".dashboard-list li").first).to_contain_text(
@@ -363,6 +398,10 @@ def run(channel, output):
                 )
                 mobile.locator("#info-dialog").screenshot(
                     path=str(output / "achievements-mobile.png")
+                )
+                mobile.locator(".dashboard-list li").last.scroll_into_view_if_needed()
+                mobile.locator("#info-dialog").screenshot(
+                    path=str(output / "factions-mobile.png")
                 )
                 expect(mobile.locator(".dashboard-list")).to_contain_text(
                     "Одержать первую рейтинговую победу"

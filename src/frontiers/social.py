@@ -2,9 +2,9 @@
 
 import asyncio
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import Request, Response
+from fastapi import Path, Request, Response
 
 from frontiers.accounts import AccountName
 from frontiers.rooms import Duel, RoomError
@@ -130,6 +130,15 @@ def install_social(app, store, rooms, current, session, admit):
     @app.get("/api/account/friends")
     async def friends(request: Request):
         return await snapshot(await account(request))
+
+    @app.get("/api/account/friends/{username}/profile")
+    def profile(
+        request: Request,
+        username: Annotated[
+            str, Path(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
+        ],
+    ):
+        return store.friend_profile(current(request, True)["id"], username)
 
     @app.post("/api/account/friends")
     async def send(body: AccountName, request: Request):

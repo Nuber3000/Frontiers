@@ -336,10 +336,12 @@
         for (const entry of entries) {
           const row = node("li");
           const name = entry.name || entry;
-          const detail = node("div");
+          const detail = kind === "friends" ? button("", () => showFriendProfile(name), "friend-link") : node("div");
           detail.append(node("strong", "", name));
-          if (kind === "friends") detail.append(node("small", entry.online ? "online" : "muted",
-            entry.online ? t("В сети") : t("Не в сети")));
+          if (kind === "friends") {
+            detail.setAttribute("aria-label", t("Профиль игрока {0}", name));
+            detail.append(node("small", entry.online ? "online" : "muted", entry.online ? t("В сети") : t("Не в сети")));
+          }
           const controls = node("div", "social-actions");
           controls.append(...actions(entry));
           row.append(detail, controls);
@@ -375,6 +377,62 @@
     refreshSocial(true);
   }
 
+  const percentFormat = () => new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 2});
+
+  function achievementList(achievements, earnedOnly = false) {
+    const list = node("ul", "dashboard-list");
+    const format = percentFormat();
+    for (const {metric, faction, progress, goal, percent} of achievements) {
+      let title;
+      if (metric === "faction") title = t("Сыграть {0} матчей за фракцию «{1}»", goal, catalog.factions[faction].name);
+      else if (metric === "strength") title = t("Набрать {0} силы за раунд", goal);
+      else if (metric === "games") title = t(goal === 1 ? "Сыграть первый рейтинговый матч" : "Сыграть 10 рейтинговых матчей");
+      else title = t(goal === 1 ? "Одержать первую рейтинговую победу" : "Одержать 5 рейтинговых побед");
+      const row = node("li");
+      if (faction) {
+        row.dataset.faction = faction;
+        const emblem = factionMark(faction, "achievement-emblem");
+        emblem.setAttribute("aria-hidden", "true");
+        row.append(emblem);
+      }
+      const details = node("div");
+      details.append(node("strong", "", title), node("small", "muted", t("Получили {0}% игроков", format.format(percent))));
+      const achieved = earnedOnly || progress >= goal;
+      row.append(details, node("span", achieved ? "achievement-earned" : "muted",
+        achieved ? t("Получено") : String(progress) + " / " + goal));
+      list.append(row);
+    }
+    return list;
+  }
+
+  async function showFriendProfile(name) {
+    friendsView = null;
+    const content = node("section", "profile-dialog achievements-dialog friend-profile");
+    const back = button(t("‹ К списку друзей"), showFriends, "text-button");
+    const status = node("p", "muted", t("Загрузка…"));
+    status.setAttribute("role", "status");
+    content.append(back, node("h2", "", name), status);
+    showInfo(content);
+    back.focus();
+    $("info-dialog").scrollTop = 0;
+    try {
+      const data = await api(friendsPath + "/" + encodeURIComponent(name) + "/profile", undefined, AbortSignal.timeout(6000));
+      const stats = node("dl", "friend-stats");
+      const rate = data.win_rate === null ? "—" : percentFormat().format(data.win_rate) + "%";
+      for (const [label, value] of [["Рейтинг", data.rating], ["Матчи", data.games], ["Победы", rate]]) {
+        const cell = node("div");
+        cell.append(node("dt", "", t(label)), node("dd", "", value));
+        stats.append(cell);
+      }
+      status.replaceWith(stats);
+      content.append(node("h3", "", t("Полученные достижения")));
+      content.append(data.achievements.length ? achievementList(data.achievements, true)
+        : node("p", "muted", t("Пока нет полученных достижений.")));
+    } catch (error) {
+      status.textContent = error.status ? i18n.errorText(error.message) : t("Не удалось загрузить профиль. Проверьте соединение.");
+    }
+  }
+
   async function showAchievements() {
     const content = node("section", "profile-dialog achievements-dialog");
     const status = node("p", "muted", t("Загрузка…"));
@@ -383,24 +441,10 @@
     showInfo(content);
     try {
       const {achievements} = await api("/api/account/achievements", undefined, AbortSignal.timeout(6000));
-      const list = node("ul", "dashboard-list");
       const earned = achievements.filter(item => item.progress >= item.goal).length;
-      const percentFormat = new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 2});
       status.textContent = t("Получено: {0} из {1}", earned, achievements.length);
-      content.append(node("p", "muted small", t("Сила учитывается в завершённых сетевых матчах. Проценты указаны от всех зарегистрированных игроков.")));
-      for (const {metric, progress, goal, percent} of achievements) {
-        const title = metric === "strength" ? t("Набрать {0} силы за раунд", goal)
-          : metric === "games" ? t(goal === 1 ? "Сыграть первый рейтинговый матч" : "Сыграть 10 рейтинговых матчей")
-          : t(goal === 1 ? "Одержать первую рейтинговую победу" : "Одержать 5 рейтинговых побед");
-        const row = node("li");
-        const details = node("div");
-        details.append(node("strong", "", title), node("small", "muted", t("Получили {0}% игроков", percentFormat.format(percent))));
-        const achieved = progress >= goal;
-        row.append(details, node("span", achieved ? "achievement-earned" : "muted",
-          achieved ? t("Получено") : String(progress) + " / " + goal));
-        list.append(row);
-      }
-      content.append(list);
+      content.append(node("p", "muted small", t("Сила и игры за фракции учитываются в завершённых сетевых матчах. Проценты указаны от всех зарегистрированных игроков.")));
+      content.append(achievementList(achievements));
     } catch (error) {
       status.textContent = navigator.onLine ? i18n.errorText(error.message) : t("Для просмотра достижений нужен интернет.");
     }
