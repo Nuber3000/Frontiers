@@ -238,91 +238,168 @@
     $("dashboard-games").textContent = t("Рейтинговые матчи: {0}", user.games);
   }
 
-  async function showFriends() {
-    const content = node("section", "profile-dialog");
-    const status = node("p", "muted", t("Загрузка…"));
-    status.setAttribute("role", "status");
-    content.append(node("h2", "", t("Друзья")),
-      node("p", "muted", t("Список виден только вам. Добавление не отправляет уведомление.")), status);
-    showInfo(content);
-    try {
-      const path = "/api/account/friends";
-      const {friends} = await api(path, undefined, AbortSignal.timeout(6000));
-      const form = node("form", "save-deck-form");
-      const username = node("input");
-      username.id = "friend-username";
-      username.autocomplete = "off";
-      username.required = true;
-      username.minLength = 3;
-      username.maxLength = 24;
-      username.pattern = "[A-Za-z0-9_]+";
-      const label = node("label", "", t("Имя аккаунта друга"));
-      label.htmlFor = username.id;
-      const add = node("button", "primary", t("Добавить друга"));
-      add.type = "submit";
-      form.append(label, username, add);
-      const list = node("ul", "dashboard-list");
-      content.append(form, list);
+  const friendsPath = "/api/account/friends";
+  let socialVersion = 0, socialPending = false, friendsView = null;
+  function showSocial(data) {
+    const notice = $("social-notice");
+    const messages = [];
+    if (data.invites.length) messages.push(t("Вас вызывают на дуэль: {0}", data.invites.map(invite => invite.name).join(", ")));
+    if (data.incoming.length) messages.push(t("Заявки в друзья: {0}", data.incoming.length));
+    notice.textContent = messages.join(" · ");
+    notice.hidden = !messages.length;
+    friendsView?.(data);
+  }
 
-      let saving = false;
-      async function change(url, name) {
-        if (saving) return;
-        saving = true;
-        add.disabled = true;
-        status.textContent = "";
-        try {
-          const result = await api(url, {username: name}, AbortSignal.timeout(6000));
-          renderFriends(result.friends);
-          if (url === path) username.value = "";
-        } catch (error) {
-          status.textContent = i18n.errorText(error.message);
-        } finally {
-          saving = false;
-          add.disabled = false;
-        }
-      }
-      function renderFriends(names) {
-        status.textContent = names.length ? "" : t("В списке пока нет друзей.");
-        list.replaceChildren(...names.map(name => {
-          const row = node("li");
-          const remove = button(t("Удалить"), () => change(path + "/remove", name));
-          remove.setAttribute("aria-label", t("Удалить из друзей: {0}", name));
-          row.append(node("strong", "", name), remove);
-          return row;
-        }));
-      }
-      form.addEventListener("submit", event => {
-        event.preventDefault();
-        if (form.reportValidity()) change(path, username.value.trim());
-      });
-      renderFriends(friends);
+  async function refreshSocial(force = false) {
+    if (!window.FrontiersAccounts.user || document.hidden || !navigator.onLine || (!force && socialPending)) return;
+    const version = ++socialVersion;
+    socialPending = true;
+    try {
+      const data = await api(friendsPath, undefined, AbortSignal.timeout(6000));
+      if (version === socialVersion) showSocial(data);
     } catch (error) {
-      status.textContent = navigator.onLine ? i18n.errorText(error.message) : t("Для списка друзей нужен интернет.");
+      if (version === socialVersion) friendsView?.(null, i18n.errorText(error.message));
+    } finally {
+      if (version === socialVersion) socialPending = false;
     }
+  }
+  setInterval(() => refreshSocial(), 10000);
+  document.addEventListener("visibilitychange", () => refreshSocial());
+  window.addEventListener("online", () => refreshSocial());
+  window.addEventListener("offline", () => {
+    $("social-notice").hidden = true;
+    friendsView?.(null, t("Для списка друзей нужен интернет."));
+  });
+  $("info-dialog").addEventListener("close", () => { friendsView = null; });
+
+  function showFriends() {
+    const content = node("section", "profile-dialog social-dialog");
+    const status = node("p", "muted", navigator.onLine ? t("Загрузка…") : t("Для списка друзей нужен интернет."));
+    status.setAttribute("role", "status");
+    const form = node("form", "save-deck-form");
+    const username = node("input");
+    username.id = "friend-username";
+    username.autocomplete = "off";
+    username.required = true;
+    username.minLength = 3;
+    username.maxLength = 24;
+    username.pattern = "[A-Za-z0-9_]+";
+    const label = node("label", "", t("Имя аккаунта друга"));
+    label.htmlFor = username.id;
+    const add = node("button", "primary", t("Отправить заявку"));
+    add.type = "submit";
+    form.append(label, username, add);
+    const groups = node("div", "social-groups");
+    content.append(node("h2", "", t("Друзья")), form, status, groups);
+    showInfo(content);
+
+    let saving = false, previous = "";
+    async function change(url, name) {
+      if (saving) return;
+      saving = true;
+      add.disabled = true;
+      status.textContent = "";
+      ++socialVersion;
+      socialPending = true;
+      try {
+        const result = await api(url, {username: name}, AbortSignal.timeout(6000));
+        if (url === friendsPath) username.value = "";
+        showSocial(result);
+      } catch (error) {
+        status.textContent = i18n.errorText(error.message);
+      } finally {
+        saving = false;
+        add.disabled = false;
+        socialPending = false;
+      }
+    }
+    function play(name, code) {
+      if (busy || matchSearch || state) {
+        status.textContent = t("Сначала завершите поиск соперника.");
+        return;
+      }
+      $("info-dialog").close();
+      if (!$("player-name").value.trim()) $("player-name").value = window.FrontiersAccounts.user.username;
+      if (code) $("room-code").value = code;
+      enterRoom(!!code, false, code ? null : name);
+    }
+    friendsView = (data, error) => {
+      if (!data) { previous = ""; groups.replaceChildren(); status.textContent = error; return; }
+      const signature = JSON.stringify(data);
+      if (previous === signature) return;
+      previous = signature;
+      groups.replaceChildren();
+      status.textContent = "";
+      function group(title, kind, entries, actions) {
+        if (!entries.length) return;
+        const list = node("ul", "dashboard-list " + kind);
+        for (const entry of entries) {
+          const row = node("li");
+          const name = entry.name || entry;
+          const detail = node("div");
+          detail.append(node("strong", "", name));
+          if (kind === "friends") detail.append(node("small", entry.online ? "online" : "muted",
+            entry.online ? t("В сети") : t("Не в сети")));
+          const controls = node("div", "social-actions");
+          controls.append(...actions(entry));
+          row.append(detail, controls);
+          list.append(row);
+        }
+        groups.append(node("h3", "", t(title)), list);
+      }
+      const remove = (name, label) => button(t(label), () => change(friendsPath + "/remove", name));
+      group("Приглашения на дуэль", "invites", data.invites, invite => [
+        button(t("Принять дуэль"), () => play(invite.name, invite.code), "primary"),
+        button(t("Отклонить"), () => change("/api/account/duels/" + encodeURIComponent(invite.code) + "/decline", invite.name)),
+      ]);
+      group("Входящие заявки", "incoming", data.incoming, name => [
+        button(t("Принять"), () => change(friendsPath + "/accept", name), "primary"), remove(name, "Отклонить"),
+      ]);
+      group("Мои друзья", "friends", data.friends, friend => {
+        const invite = button(t("Вызвать на дуэль"), () => play(friend.name), "primary");
+        invite.disabled = !friend.online;
+        const del = remove(friend.name, "Удалить");
+        del.setAttribute("aria-label", t("Удалить из друзей: {0}", friend.name));
+        return [invite, del];
+      });
+      group("Отправленные заявки", "outgoing", data.outgoing, name => [remove(name, "Отозвать")]);
+      group("Сохранённые контакты", "saved", data.saved, name => [
+        button(t("Отправить заявку"), () => change(friendsPath, name)), remove(name, "Удалить"),
+      ]);
+      if (!groups.children.length) groups.append(node("p", "muted", t("В списке пока нет друзей.")));
+    };
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (form.reportValidity()) change(friendsPath, username.value.trim());
+    });
+    refreshSocial(true);
   }
 
   async function showAchievements() {
-    const content = node("section", "profile-dialog");
+    const content = node("section", "profile-dialog achievements-dialog");
     const status = node("p", "muted", t("Загрузка…"));
     status.setAttribute("role", "status");
     content.append(node("h2", "", t("Достижения")), status);
     showInfo(content);
     try {
-      const {games, wins} = await api("/api/account/achievements", undefined, AbortSignal.timeout(6000));
+      const {achievements} = await api("/api/account/achievements", undefined, AbortSignal.timeout(6000));
       const list = node("ul", "dashboard-list");
-      for (const [label, progress, goal] of [
-        ["Сыграть первый рейтинговый матч", games, 1],
-        ["Одержать первую рейтинговую победу", wins, 1],
-        ["Сыграть 10 рейтинговых матчей", games, 10],
-        ["Одержать 5 рейтинговых побед", wins, 5],
-      ]) {
+      const earned = achievements.filter(item => item.progress >= item.goal).length;
+      const percentFormat = new Intl.NumberFormat(document.documentElement.lang, {maximumFractionDigits: 2});
+      status.textContent = t("Получено: {0} из {1}", earned, achievements.length);
+      content.append(node("p", "muted small", t("Сила учитывается в завершённых сетевых матчах. Проценты указаны от всех зарегистрированных игроков.")));
+      for (const {metric, progress, goal, percent} of achievements) {
+        const title = metric === "strength" ? t("Набрать {0} силы за раунд", goal)
+          : metric === "games" ? t(goal === 1 ? "Сыграть первый рейтинговый матч" : "Сыграть 10 рейтинговых матчей")
+          : t(goal === 1 ? "Одержать первую рейтинговую победу" : "Одержать 5 рейтинговых побед");
         const row = node("li");
+        const details = node("div");
+        details.append(node("strong", "", title), node("small", "muted", t("Получили {0}% игроков", percentFormat.format(percent))));
         const achieved = progress >= goal;
-        row.append(node("strong", "", t(label)), node("span", achieved ? "achievement-earned" : "muted",
+        row.append(details, node("span", achieved ? "achievement-earned" : "muted",
           achieved ? t("Получено") : String(progress) + " / " + goal));
         list.append(row);
       }
-      status.hidden = true;
       content.append(list);
     } catch (error) {
       status.textContent = navigator.onLine ? i18n.errorText(error.message) : t("Для просмотра достижений нужен интернет.");
@@ -567,8 +644,18 @@
       }
     }
   }
+  let duelTimer = null;
   let waitingWarningTimer = null, warnedWaitingRoom = null;
   function scheduleWaitingWarning(next) {
+    clearTimeout(duelTimer);
+    if (next.duel === "waiting") {
+      duelTimer = setTimeout(() => {
+        if (state?.code === next.code && state.duel === "waiting") {
+          state.duel = "expired";
+          renderLobby();
+        }
+      }, next.duel_seconds * 1000);
+    }
     clearTimeout(waitingWarningTimer);
     if (typeof next.waiting_seconds !== "number" || warnedWaitingRoom === next.code) return;
     const code = next.code;
@@ -1122,7 +1209,7 @@
     $("room-label").textContent = editingDeck ? t("Редактор колоды")
       : state.tutorial_deck ? t("Обучение") : localWorker ? t(state.code) : state.code;
     $("leave-view").textContent = editingDeck ? t("Назад") : "Frontiers";
-    $("copy-invite").hidden = editingDeck || active || !!localWorker || !!state.tutorial_deck;
+    $("copy-invite").hidden = editingDeck || active || !!state.duel || !!localWorker || !!state.tutorial_deck;
     $("match-history").hidden = editingDeck || active || !!state.tutorial_deck;
     $("lobby").hidden = !!active;
     $("arena").hidden = !active;
@@ -1171,6 +1258,11 @@
       item.append(label);
       if (seat?.ready) item.append(node("span", "ready-dot", "✓"));
       seats.push(item);
+    }
+    if (state?.duel) {
+      seats[1].querySelector("strong").textContent = t("Дуэль с другом");
+      seats[1].querySelector("small").textContent = t(state.duel === "declined" ? "Друг отклонил приглашение."
+        : state.duel === "expired" ? "Срок приглашения истёк." : "Приглашение отправлено на 2 минуты.");
     }
     $("seats").hidden = editingDeck;
     $("seats").replaceChildren(...seats);
@@ -1231,11 +1323,12 @@
     $("ready-button").hidden = editingDeck;
     $("ready-hint").hidden = editingDeck;
     if (editingDeck) return;
-    $("ready-button").disabled = busy || !connected || (!mine.ready && !valid);
+    $("ready-button").disabled = busy || !connected || (!mine.ready && !valid) || ["expired","declined"].includes(state.duel);
     $("ready-button").textContent = localWorker ? (state.game ? t("Реванш с ботом") : t("Начать матч с ботом"))
       : mine.ready ? t("Отменить готовность") : state.game ? t("Готов к реваншу") : t("Готов к матчу");
     $("ready-hint").textContent = localWorker ? `${t("Матч проходит в этом браузере.")} ${t("Сложность")} · ${t({easy: "Лёгкая", normal: "Обычная", hard: "Сложная"}[state.bot_difficulty] || "Обычная")}`
       : mine.ready ? t("Ждём готовности второго игрока.") : t("Матч начнётся, когда оба игрока будут готовы.");
+    if (state.duel) $("ready-hint").textContent = seats[1].querySelector("small").textContent;
     if (state.tutorial_deck) {
       $("ready-button").disabled = busy || tutorial.deckTour?.step !== 5;
       $("ready-button").textContent = t("К сценариям на столе");
@@ -2133,7 +2226,7 @@
     }
   }
 
-  async function enterRoom(join, local = false) {
+  async function enterRoom(join, local = false, duel = null) {
     if (!local && !navigator.onLine) return toast(t("Для сетевой игры нужен интернет."));
     if (busy || matchSearch || !$("entry-form").reportValidity()) return;
     const name = $("player-name").value.normalize("NFC").trim();
@@ -2170,7 +2263,8 @@
         connected = true;
         status("Локальная игра", "online");
       } else {
-        next = await api(join ? `/api/rooms/${encodeURIComponent(code)}/join` : "/api/rooms", {name});
+        next = duel ? await api("/api/account/duels", {username: duel})
+          : await api(join ? `/api/rooms/${encodeURIComponent(code)}/join` : "/api/rooms", {name});
       }
       writeStorage("frontiers.name", name); dirtyDeck = false; receive(next);
       if (!local) connect(next.code);
@@ -2236,6 +2330,7 @@
   function refreshLanguage() {
     window.FrontiersAccounts.localize();
     window.FrontiersRoomCounter.localize();
+    refreshSocial(true);
     audio.syncControls();
     status(connectionText, connectionMode);
     syncFullscreen();
@@ -2288,6 +2383,7 @@
   $("landing-history").addEventListener("click", () => { if (profile) showMatchHistory(); });
   $("leaderboard-button").addEventListener("click", showLeaderboard);
   $("dashboard-decks").addEventListener("click", openDeckEditor);
+  $("social-notice").addEventListener("click", showFriends);
   $("dashboard-friends").addEventListener("click", showFriends);
   $("dashboard-achievements").addEventListener("click", showAchievements);
   $("match-history").addEventListener("click", showMatchHistory);
@@ -2377,7 +2473,7 @@
   $("leave-view").addEventListener("click", () => {
     disconnect(); state = null; editingDeck = false; selected = null; swaps.clear(); dirtyDeck = false;
     try { localStorage.removeItem("frontiers.room"); } catch {}
-    history.replaceState(null, "", gameHomePath()); closeChoice(); status("Карточная дуэль для двоих"); render();
+    history.replaceState(null, "", gameHomePath()); closeChoice(); status("Карточная дуэль для двоих"); render(); refreshSocial(true);
   });
   $("journal-button").addEventListener("click", () => {
     const content = node("div"); content.append(node("p", "eyebrow", t("Хроника дуэли")), node("h2", "", t("События матча")));
@@ -2493,6 +2589,7 @@
       profile = await window.FrontiersAccounts.attach(new window.FrontiersProfile(catalogSource), api, showInfo, toast, catalogSource);
       await window.FrontiersAccounts.importLink(profile);
       const user = window.FrontiersAccounts.user;
+      if (user) refreshSocial();
       if (user && !$("player-name").value) $("player-name").value = user.username;
       localizeCatalog();
       tutorial = new window.FrontiersTutorial({begin: beginDeckTutorial, prepare: prepareTutorial, start: startTutorial,

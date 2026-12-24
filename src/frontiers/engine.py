@@ -50,6 +50,7 @@ class Game:
     selection: dict | None = None
     round_resume_turn: int | None = None
     history: list[dict] = field(default_factory=list)
+    peak_scores: tuple[int, int] = (0, 0)
     event_messages: list[dict] = field(default_factory=list)
     scorched: list[str] = field(default_factory=list)
     executed_on_arrival: list[dict] = field(default_factory=list)
@@ -269,7 +270,7 @@ class Game:
             self._clear_weather()
         elif card.key == "scorch":
             player.discard.append(card)
-            self._scorch()
+            self._scorch(actor)
         elif card.key == "horn":
             player.specials.append(PlacedCard(card, row))
         elif card.key == "mushroom":
@@ -309,7 +310,7 @@ class Game:
                 "card": {**self._card_view(card), "strength": definition.strength},
                 "side": side, "row": row.value,
             })
-            self._execute_units({card.id}, victim_owners={card.id: actor})
+            self._execute_units({card.id}, executor=side, victim_owners={card.id: actor})
         self._transform()
         if spy:
             count = self._draw(self.players[actor], 2)
@@ -320,7 +321,7 @@ class Game:
             if f"scorch_{row_name}" in definition.abilities:
                 target_row = Row(row_name)
                 if self.row_total(1 - actor, target_row) >= 10:
-                    self._scorch(1 - actor, target_row)
+                    self._scorch(actor, 1 - actor, target_row)
         if "medic" in definition.abilities and self._medic_targets(actor):
             self.pending.append(definition.name)
             self.pending_actors.append(actor)
@@ -416,7 +417,7 @@ class Game:
     def total(self, side: int) -> int:
         return sum(self.strengths(side).values())
 
-    def _scorch(self, side: int | None = None, row: Row | None = None) -> None:
+    def _scorch(self, actor: int, side: int | None = None, row: Row | None = None) -> None:
         candidates = []
         for index, player in enumerate(self.players):
             if side is not None and index != side:
@@ -429,9 +430,9 @@ class Game:
         if not candidates:
             return
         highest = max(value for value, _ in candidates)
-        self._execute_units({card_id for value, card_id in candidates if value == highest})
+        self._execute_units({card_id for value, card_id in candidates if value == highest}, executor=actor)
 
-    def _execute_units(self, victims: set[str], *, victim_owners: dict[str, int] | None = None) -> None:
+    def _execute_units(self, victims: set[str], *, executor: int, victim_owners: dict[str, int] | None = None) -> None:
         deaths = [0, 0]
         for side, player in enumerate(self.players):
             for item in player.board:
@@ -441,9 +442,9 @@ class Game:
                     deaths[owner] += 1
         witches = [[item for item in player.board if "ensoulment" in CATALOG[item.card.key].abilities]
                    for player in self.players]
-        for player in self.players:
-            if player.leader == "udul_souls":
-                player.souls = min(SOUL_LIMIT, player.souls + len(victims))
+        collector = self.players[executor]
+        if collector.leader == "udul_souls":
+            collector.souls = min(SOUL_LIMIT, collector.souls + sum(deaths))
         summons = []
         for index, player in enumerate(self.players):
             survivors = []
@@ -511,7 +512,7 @@ class Game:
         elif player.leader in {"mortar", "war"}:
             row = Row.RANGED if player.leader == "mortar" else Row.SIEGE
             if self.row_total(1 - actor, row) >= 10:
-                self._scorch(1 - actor, row)
+                self._scorch(actor, 1 - actor, row)
         elif player.leader == "fog":
             self.weather.append(WeatherEffect(actor, "fog"))
         elif player.leader == "shiron_rain":
@@ -544,7 +545,7 @@ class Game:
         elif player.leader == "ellifarn_aim":
             self._leader_boost(actor, Row.RANGED)
         elif player.leader == "ellifarn_fury":
-            self._scorch(1 - actor, Row.MELEE)
+            self._scorch(actor, 1 - actor, Row.MELEE)
         elif player.leader == "ellifarn_logistics":
             for item in self._agile_units(player):
                 original = item.row

@@ -22,7 +22,7 @@ class ShironTests(unittest.TestCase):
         self.assertEqual(game.total(1), 0)
         with self.assertRaises(RuleError):
             play(game, 1, "decoy", target=hero)
-        game._scorch()
+        game._scorch(0)
         self.assertEqual(game.players[1].board[0].card.id, hero.id)
         self.assertEqual(SHIRON_DECK.count("shiron_spy_hero"), 1)
         self.assertEqual(SHIRON_DECK.count("shiron_grand_scorpion"), 2)

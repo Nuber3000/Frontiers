@@ -21,6 +21,18 @@ class RoomError(ValueError):
 
 
 @dataclass
+class Duel:
+    link: int
+    recipient: str
+    sender: str
+    expires: float
+    declined: bool = False
+
+    def pending(self):
+        return not self.declined and time.monotonic() < self.expires
+
+
+@dataclass
 class Seat:
     session: str
     name: str
@@ -38,6 +50,7 @@ class Room:
     revision: int = 0
     source: str = ""
     ranked: bool = False
+    duel: Duel | None = field(default=None, repr=False)
     on_finished: object = field(default=None, repr=False)
     waiting_since: float = field(default_factory=lambda: time.monotonic())
     waiting_ttl: float = 0
@@ -132,7 +145,14 @@ class Room:
         if len(times) >= 180:
             raise RoomError("Слишком много команд. Подождите несколько секунд.", 429)
         times.append(now)
-        return self.game.act(side, action, version)
+        candidate = self.game.act(side, action, version)
+        # Keep peaks even when weather or executions later reduce the score.
+        if self.on_finished:
+            candidate.peak_scores = tuple(
+                max(previous, candidate.total(index))
+                for index, previous in enumerate(candidate.peak_scores)
+            )
+        return candidate
 
     def commit(self, candidate: Game) -> None:
         self.game = candidate
@@ -141,8 +161,16 @@ class Room:
         self.changed()
 
     def view(self, side: int) -> dict:
+        duel = self.duel if len(self.seats) == 1 else None
+        invitation = None
+        if duel:
+            invitation = "waiting" if duel.pending() else "expired"
+            if duel.declined:
+                invitation = "declined"
         return {
+            "duel": invitation,
             "code": self.code, "me": side, "revision": self.revision, "ranked": self.ranked,
+            "duel_seconds": max(0, duel.expires - time.monotonic()) if duel else None,
             "waiting_seconds": max(0, int(self.waiting_ttl - (time.monotonic() - self.waiting_since)))
                                if self.waiting_ttl and (self.game is None or self.game.phase == "finished") else None,
             "seats": [{"name": seat.name, "leader": seat.leader, "faction": LEADERS[seat.leader]["faction"], "ready": seat.ready,

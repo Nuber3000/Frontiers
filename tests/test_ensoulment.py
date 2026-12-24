@@ -54,10 +54,10 @@ class EnsoulmentTests(unittest.TestCase):
         game,witch=self.game()
         game.players[0].discard.clear()
         own=[put(game,0,'udul_horde') for _ in range(3)]
-        game._execute_units({c.id for c in own})
+        game._execute_units({c.id for c in own}, executor=0)
         self.assertEqual(game.players[0].board[0].ensoulment_souls,0)
         game.players[0].discard.clear()
-        game._execute_units({c.card.id for c in game.players[1].board})
+        game._execute_units({c.card.id for c in game.players[1].board}, executor=0)
         game._finish_action(0)
         self.assertFalse(game.pending)
         self.assertEqual(game.players[0].board[0].ensoulment_souls,0)
@@ -81,6 +81,7 @@ class EnsoulmentTests(unittest.TestCase):
                     self.assertEqual(game.players[side].board[0].ensoulment_souls,1)
                     self.assertEqual(game.players[enemy].board[0].ensoulment_souls,0)
                     self.assertEqual(game.players[side].souls,1)
+                    self.assertEqual(game.players[enemy].souls,0)
                     self.assertEqual(len(game.players[enemy].hand),2)
                     self.assertEqual(len(game.scorched),1)
 
@@ -114,9 +115,9 @@ class EnsoulmentTests(unittest.TestCase):
         game,witch=self.game(True)
         game.players[0].discard.clear()
         victims=[c.card.id for c in game.players[1].board]
-        game._execute_units(set(victims[:2]))
+        game._execute_units(set(victims[:2]), executor=0)
         self.assertEqual(game.players[0].board[0].ensoulment_souls,2)
-        game._execute_units({victims[2]})
+        game._execute_units({victims[2]}, executor=0)
         self.assertEqual(game.players[0].board[0].ensoulment_souls,0)
         self.assertFalse(game.pending)
         game,witch=self.game(True)
@@ -127,7 +128,7 @@ class EnsoulmentTests(unittest.TestCase):
 
     def test_killed_witch_does_not_trigger_and_new_witch_starts_empty(self):
         game,witch=self.game()
-        game._execute_units({witch} | {c.card.id for c in game.players[1].board})
+        game._execute_units({witch} | {c.card.id for c in game.players[1].board}, executor=0)
         game._finish_action(0)
         self.assertFalse(game.pending)
         game.turn=0
