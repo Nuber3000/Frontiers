@@ -78,6 +78,11 @@ def run(channel, output):
             first = pages[0]
             try:
                 expect(first.locator("#player-dashboard")).to_be_visible()
+                first.locator("#dashboard-player-name").click()
+                expect(first.locator(".friend-stats dd")).to_have_text(
+                    ["1000", "0", "—"]
+                )
+                first.locator(".friend-profile .text-button").click()
                 first.locator("#dashboard-decks").click()
                 expect(first.locator("#room-label")).to_have_text("Редактор колоды")
                 expect(first.locator("#ready-button")).to_be_hidden()
@@ -359,6 +364,12 @@ def run(channel, output):
                 )
                 mobile.locator("#close-info").click()
                 mobile.set_viewport_size({"width": 320, "height": 568})
+                mobile.locator("#dashboard-player-name").tap()
+                expect(mobile.locator(".friend-stats dd")).to_have_text(
+                    ["1012", "2", "100%"]
+                )
+                expect(mobile.locator(".achievement-earned")).to_have_count(2)
+                mobile.locator(".friend-profile .text-button").tap()
                 mobile.locator("#leaderboard-button").click()
                 standings = mobile.locator(".leaderboard-table tbody tr")
                 expect(standings).to_have_count(2)

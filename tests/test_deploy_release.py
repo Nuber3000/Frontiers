@@ -16,6 +16,29 @@ IMAGE = "ghcr.io/nuber3000/frontiers:sha-" + "a" * 40
 
 
 class ReleasePlanTests(unittest.TestCase):
+    def test_telegram_worker_is_private_and_tracks_app_version(self):
+        token = "123:local_test_only"
+        plan = release.release_override({}, IMAGE, bot_token=token)
+        worker = plan["services"]["telegram-service"]
+        app_env = plan["services"]["app"]["environment"]
+        self.assertNotIn("ports", worker)
+        self.assertNotIn("volumes", worker)
+        self.assertNotIn("FRONTIERS_SESSION_SECRET", worker["environment"])
+        self.assertEqual(worker["environment"]["FRONTIERS_TELEGRAM_BOT_TOKEN"], token)
+        key = worker["environment"]["FRONTIERS_TELEGRAM_SERVICE_KEY"]
+        self.assertEqual(app_env["FRONTIERS_TELEGRAM_SERVICE_KEY"], key)
+        self.assertGreaterEqual(len(key), 32)
+        updated = release.release_override(plan, IMAGE[:-1] + "b", True)
+        self.assertEqual(
+            updated["services"]["telegram-service"]["image"], IMAGE[:-1] + "b"
+        )
+        self.assertEqual(
+            updated["services"]["telegram-service"]["environment"],
+            worker["environment"],
+        )
+        with self.assertRaises(ValueError):
+            release.release_override(plan, IMAGE, True, token)
+
     def test_preserves_secrets_caddy_and_unrelated_mounts(self):
         old = {
             "services": {

@@ -48,6 +48,8 @@ jobs:
           uv run --locked --extra test --extra browser python -X utf8 tests/browser_entry_audio.py --browser chromium
           uv run --locked --extra test --extra browser python -X utf8 tests/browser_mobile_discard.py --browser chromium
           uv run --locked --extra test --extra browser python -X utf8 tests/browser_rating.py --browser chromium
+          uv run --locked --extra test --extra browser python -X utf8 tests/browser_registration.py --browser chromium
+          uv run --locked --extra test --extra browser python -X utf8 tests/browser_telegram.py --channel chromium
 
       - name: Build Docker image
         run: docker build -t frontiers:ci .
