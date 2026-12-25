@@ -147,7 +147,17 @@ def build():
 
     static = ROOT / "src/frontiers/static"
     web = ROOT / "telegram/dist"
-    shutil.copytree(static, web / "static", dirs_exist_ok=True)
+    runtime = web / "static/pyodide-0.29.3"
+    if runtime.exists():
+        if not runtime.resolve().is_relative_to(web.resolve()) or runtime.is_symlink():
+            raise ValueError("Unexpected generated runtime path")
+        shutil.rmtree(runtime)
+    shutil.copytree(
+        static,
+        web / "static",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("pyodide-0.29.3"),
+    )
     html = render_page("en", "", "https://frontiersgame.top")
     html = html.replace(
         '<script src="/static/i18n.js"',
@@ -174,8 +184,11 @@ def build():
     )
     worker = web / "static/local-bot-worker.js"
     worker.write_text(
-        worker.read_text(encoding="utf-8").replace(
-            'fetch("/api/local-engine")', 'fetch("/static/local-engine.json")'
+        worker.read_text(encoding="utf-8")
+        .replace('fetch("/api/local-engine")', 'fetch("/static/local-engine.json")')
+        .replace(
+            'const runtime = "/static/pyodide-0.29.3/";',
+            'const runtime = "https://frontiersgame.top/static/pyodide-0.29.3/";',
         ),
         encoding="utf-8",
     )
