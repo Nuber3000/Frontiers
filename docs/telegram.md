@@ -14,8 +14,11 @@
 хостингом. Среда для игры с ботом и обучения загружается с frontiersgame.top,
 а локальные правила — из облачной сборки. API аккаунтов, общая очередь и WebSocket находятся на
 frontiersgame.top. Разрешён только точный облачный origin, cookie передаются с
-Secure, HttpOnly и SameSite=None. В Telegram Web и браузерах с запретом сторонних
-cookie необходима проверка. По старому адресу frontiersgame.top/telegram работает
+Secure, HttpOnly и SameSite=None. Если клиент блокирует сторонние cookie,
+при отказе подтверждения выполняется переход на frontiersgame.top/telegram.
+Параметры запуска в строке запроса и URL-фрагменте сохраняются. Вход подтверждается
+заново с сессией своего домена, а расчёт ходов остаётся в Serverless.
+По старому адресу frontiersgame.top/telegram работает
 тот же интерфейс. Его вызовы SDK проходят через /api/session и /api/play на
 облачные endpoints, что позволяет использовать cookie своего домена.
 
