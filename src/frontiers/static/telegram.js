@@ -20,6 +20,12 @@
       body: JSON.stringify(cloudProof ? {cloud_proof:cloudProof} : {init_data: app.initData}), signal: AbortSignal.timeout(10000),
     });
     const result = await response.json();
+    if (!response.ok && cloudProof && [401,403].includes(response.status)
+        && coordinator && new URL(coordinator).origin !== location.origin) {
+      // A client may reject even partitioned cross-site cookies. Retry as first party.
+      location.replace(new URL("/telegram" + location.search + location.hash, coordinator).href);
+      return new Promise(() => {});
+    }
     if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Не удалось подтвердить вход из Telegram.");
     return result;
   })();

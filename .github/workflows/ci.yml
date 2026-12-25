@@ -41,6 +41,7 @@ jobs:
           uv run --locked python tools/build-serverless.py
           git diff --exit-code -- telegram/tgcloud/lib/rules.js src/frontiers/serverless_rules.py
           uv run --locked --extra test python tests/check_serverless_engine.py
+          node --test tests/test_telegram_redirect.mjs
 
       - name: Install browser test dependencies
         run: |
