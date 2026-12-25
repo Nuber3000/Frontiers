@@ -132,7 +132,7 @@ body:not(.in-room) > footer, body:not(.in-room) #connection, body:not(.in-room) 
 .account-home .landing-room-count { margin-top: 8px; }
 .player-dashboard { display: grid; align-content: center; gap: 24px; min-width: 0; }
 #landing .player-dashboard h1 { margin-bottom: 10px; }
-.dashboard-player-name {
+#landing .dashboard-player-name {
   color: var(--gold); margin: 0; font-size: clamp(18px, 2.2vw, 28px); overflow-wrap: anywhere;
   background: none; border: 0; padding: 5px 0; max-width: 100%; text-align: left;
 }

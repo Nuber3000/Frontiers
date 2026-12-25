@@ -364,6 +364,9 @@ def run(channel, output):
                 )
                 mobile.locator("#close-info").click()
                 mobile.set_viewport_size({"width": 320, "height": 568})
+                expect(mobile.locator("#dashboard-player-name")).to_have_css(
+                    "font-size", "18px"
+                )
                 mobile.locator("#dashboard-player-name").tap()
                 expect(mobile.locator(".friend-stats dd")).to_have_text(
                     ["1012", "2", "100%"]
