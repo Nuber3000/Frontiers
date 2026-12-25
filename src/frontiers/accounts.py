@@ -552,12 +552,22 @@ class Accounts:
             ).fetchone()
             if not peer:
                 raise RoomError("Профиль доступен только друзьям.", 404)
-            stats = self.achievements(peer["id"])
-            casual_games, casual_wins = self.db.execute(
-                """SELECT coalesce(sum(casual_games),0),coalesce(sum(casual_wins),0)
-                   FROM faction_stats WHERE user_id=?""",
-                (peer["id"],),
-            ).fetchone()
+            return self._profile(peer)
+
+    def leaderboard_profile(self, username):
+        with self.lock:
+            for peer in self._leaders():
+                if peer["username"] == username.lower():
+                    return self._profile(peer)
+            raise RoomError("Игрок больше не в таблице лидеров.", 404)
+
+    def _profile(self, peer):
+        stats = self.achievements(peer["id"])
+        casual_games, casual_wins = self.db.execute(
+            """SELECT coalesce(sum(casual_games),0),coalesce(sum(casual_wins),0)
+               FROM faction_stats WHERE user_id=?""",
+            (peer["id"],),
+        ).fetchone()
         games = stats["games"] + casual_games
         wins = stats["wins"] + casual_wins
         earned = [
@@ -577,13 +587,18 @@ class Accounts:
             "achievements": earned,
         }
 
+    def _leaders(self):
+        return self.db.execute(
+            """SELECT id,username,rating FROM users WHERE games>0
+               ORDER BY rating DESC,username ASC LIMIT 10"""
+        ).fetchall()
+
     def leaderboard(self):
         with self.lock:
-            rows = self.db.execute(
-                """SELECT username AS name,rating FROM users WHERE games>0
-                   ORDER BY rating DESC,username ASC LIMIT 10"""
-            ).fetchall()
-        return [dict(row) for row in rows]
+            return [
+                {"name": row["username"], "rating": row["rating"]}
+                for row in self._leaders()
+            ]
 
     def rating_history(self, uid):
         # Return only this authenticated player's side, never account IDs or opponents' ratings.

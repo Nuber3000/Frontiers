@@ -374,6 +374,63 @@ def run(channel, output):
                 mobile.locator("#info-dialog").screenshot(
                     path=str(output / "leaderboard-mobile.png")
                 )
+                back = mobile.locator(".friend-profile .text-button")
+                actions = mobile.locator(".profile-actions")
+                standings.first.locator("button").press("Enter")
+                expect(actions).to_have_text("Это ваш профиль")
+                expect(actions.locator("button")).to_have_count(0)
+                back.tap()
+                standings.last.locator("td").first.tap()
+                expect(actions).to_have_text("Уже в друзьях")
+                back.tap()
+                friends_url = origin + "/api/account/friends"
+                assert mobile_context.request.post(
+                    friends_url + "/remove", data={"username": "rating_0"}
+                ).ok
+                standings.last.locator("td").last.tap()
+                expect(mobile.locator(".friend-profile h2")).to_have_text("rating_0")
+                expect(mobile.locator(".friend-stats dd")).to_have_text(
+                    ["988", "2", "0%"]
+                )
+                expect(
+                    mobile.locator(".friend-profile .achievement-earned")
+                ).to_have_count(1)
+                expect(actions.locator("button")).to_have_text("Отправить заявку")
+                assert mobile.locator("#info-dialog").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth + 1"
+                )
+                mobile.locator("#info-dialog").screenshot(
+                    path=str(output / "leaderboard-profile.png")
+                )
+                actions.locator("button").tap()
+                expect(actions).to_contain_text("Заявка отправлена")
+                expect(actions.locator("button")).to_be_hidden()
+                assert contexts[0].request.get(friends_url).json()["incoming"] == [
+                    "rating_1"
+                ]
+                back.tap()
+                standings.last.locator("button").tap()
+                expect(actions).to_contain_text("Заявка отправлена")
+                assert (
+                    contexts[0]
+                    .request.post(
+                        friends_url + "/remove", data={"username": "rating_1"}
+                    )
+                    .ok
+                )
+                assert (
+                    contexts[0]
+                    .request.post(friends_url, data={"username": "rating_1"})
+                    .ok
+                )
+                back.tap()
+                standings.last.locator("button").tap()
+                mobile.get_by_role("button", name="Принять заявку").tap()
+                expect(actions).to_contain_text("Уже в друзьях")
+                assert (
+                    contexts[0].request.get(friends_url).json()["friends"][0]["name"]
+                    == "rating_1"
+                )
                 mobile.locator("#close-info").click()
                 mobile.locator("#dashboard-achievements").click()
                 expect(mobile.locator(".achievement-earned")).to_have_count(2)
@@ -414,6 +471,19 @@ def run(channel, output):
                     path=str(output / "player-dashboard-mobile.png"), full_page=True
                 )
                 mobile_context.close()
+
+                guest = browser.new_page(locale="en-US", service_workers="block")
+                guest.on("pageerror", lambda error: errors.append(str(error)))
+                guest.goto(origin + "/en/")
+                guest.locator("#account-auth-guest").click()
+                guest.locator("#leaderboard-button").click()
+                guest.get_by_role("button", name="View rating_1’s profile").click()
+                expect(guest.locator(".friend-stats dd")).to_have_text(
+                    ["1012", "2", "100%"]
+                )
+                guest.get_by_role("button", name="Sign in to add as a friend").click()
+                expect(guest.locator("#account-auth-dialog")).to_be_visible()
+                guest.close()
                 assert not errors, errors
                 print(
                     json.dumps(
@@ -428,6 +498,7 @@ def run(channel, output):
                             "legacy_import_and_account_isolation": "ok",
                             "mobile_ru_en": "ok",
                             "leaderboard_updated_after_ranked_game": "ok",
+                            "leaderboard_profiles_and_requests": "ok",
                             "player_dashboard_decks_friends_achievements": "ok",
                             "js_errors": errors,
                         }

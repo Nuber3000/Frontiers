@@ -336,6 +336,40 @@ class AccountTests(unittest.TestCase):
             },
         )
 
+        profile = self.client.get("/api/leaderboard/Player_07/profile")
+        self.assertEqual(profile.headers["cache-control"], "no-store")
+        self.assertEqual(
+            profile.json(),
+            {
+                "username": "player_07",
+                "rating": 1093,
+                "games": 1,
+                "win_rate": 0,
+                "achievements": [{"metric": "games", "goal": 1, "percent": 93.33}],
+            },
+        )
+        for name in ("player_08", "unranked", "unknown"):
+            self.assertEqual(
+                self.client.get(f"/api/leaderboard/{name}/profile").status_code, 404
+            )
+        self.assertEqual(
+            self.client.get("/api/leaderboard/a-b/profile").status_code, 422
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/account/friends", json={"username": "alpha"}
+            ).status_code,
+            401,
+        )
+        with store.lock, store.db:
+            store.db.execute("UPDATE users SET rating=1300 WHERE username='player_08'")
+        self.assertEqual(
+            self.client.get("/api/leaderboard/player_07/profile").status_code, 404
+        )
+        self.assertEqual(
+            self.client.get("/api/leaderboard/player_08/profile").status_code, 200
+        )
+
     def test_persistence_hashes_login_logout_and_cookie(self):
         user = self.register(self.client, "Keeper")
         response = self.client.post("/api/account/decks", json=DECK)

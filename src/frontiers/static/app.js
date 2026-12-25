@@ -272,6 +272,17 @@
   });
   $("info-dialog").addEventListener("close", () => { friendsView = null; });
 
+  async function changeSocial(url, name) {
+    const version = ++socialVersion;
+    socialPending = true;
+    try {
+      const result = await api(url, {username: name}, AbortSignal.timeout(6000));
+      if (version === socialVersion) showSocial(result);
+    } finally {
+      if (version === socialVersion) socialPending = false;
+    }
+  }
+
   function showFriends() {
     const content = node("section", "profile-dialog social-dialog");
     const status = node("p", "muted", navigator.onLine ? t("Загрузка…") : t("Для списка друзей нужен интернет."));
@@ -299,18 +310,14 @@
       saving = true;
       add.disabled = true;
       status.textContent = "";
-      ++socialVersion;
-      socialPending = true;
       try {
-        const result = await api(url, {username: name}, AbortSignal.timeout(6000));
+        await changeSocial(url, name);
         if (url === friendsPath) username.value = "";
-        showSocial(result);
       } catch (error) {
         status.textContent = i18n.errorText(error.message);
       } finally {
         saving = false;
         add.disabled = false;
-        socialPending = false;
       }
     }
     function play(name, code) {
@@ -336,7 +343,7 @@
         for (const entry of entries) {
           const row = node("li");
           const name = entry.name || entry;
-          const detail = kind === "friends" ? button("", () => showFriendProfile(name), "friend-link") : node("div");
+          const detail = kind === "friends" ? button("", () => showPlayerProfile(name), "friend-link") : node("div");
           detail.append(node("strong", "", name));
           if (kind === "friends") {
             detail.setAttribute("aria-label", t("Профиль игрока {0}", name));
@@ -405,10 +412,53 @@
     return list;
   }
 
-  async function showFriendProfile(name) {
+  function profileActions(name) {
+    const actions = node("div", "profile-actions");
+    actions.setAttribute("role", "status");
+    const account = window.FrontiersAccounts;
+    if (!account.user) {
+      actions.append(button(t("Войти, чтобы добавить в друзья"), account.show, "primary"));
+    } else if (account.user.username === name) {
+      actions.textContent = t("Это ваш профиль");
+    } else {
+      const message = node("span", "muted", t("Загрузка…"));
+      let incoming;
+      const send = button("", async () => {
+        send.disabled = true;
+        message.textContent = "";
+        try {
+          await changeSocial(incoming ? friendsPath + "/accept" : friendsPath, name);
+        } catch (error) {
+          message.textContent = i18n.errorText(error.message);
+        } finally {
+          send.disabled = false;
+        }
+      }, "primary");
+      send.hidden = true;
+      actions.append(send, message);
+      friendsView = (data, error) => {
+        const friend = data?.friends.some(entry => entry.name === name);
+        const pending = data?.outgoing.includes(name);
+        send.hidden = !data || friend || pending;
+        if (send.hidden) {
+          message.textContent = error || t(friend ? "Уже в друзьях" : "Заявка отправлена");
+          return;
+        }
+        incoming = data.incoming.includes(name);
+        send.textContent = t(incoming ? "Принять заявку" : "Отправить заявку");
+        message.textContent = "";
+      };
+      refreshSocial(true);
+    }
+    return actions;
+  }
+
+  async function showPlayerProfile(name, fromLeaderboard = false) {
     friendsView = null;
     const content = node("section", "profile-dialog achievements-dialog friend-profile");
-    const back = button(t("‹ К списку друзей"), showFriends, "text-button");
+    const back = fromLeaderboard
+      ? button(t("‹ К таблице лидеров"), showLeaderboard, "text-button")
+      : button(t("‹ К списку друзей"), showFriends, "text-button");
     const status = node("p", "muted", t("Загрузка…"));
     status.setAttribute("role", "status");
     content.append(back, node("h2", "", name), status);
@@ -416,7 +466,9 @@
     back.focus();
     $("info-dialog").scrollTop = 0;
     try {
-      const data = await api(friendsPath + "/" + encodeURIComponent(name) + "/profile", undefined, AbortSignal.timeout(6000));
+      const path = fromLeaderboard ? "/api/leaderboard" : friendsPath;
+      const data = await api(path + "/" + encodeURIComponent(name) + "/profile", undefined, AbortSignal.timeout(6000));
+      if (!content.isConnected || !$("info-dialog").open) return;
       const stats = node("dl", "friend-stats");
       const rate = data.win_rate === null ? "—" : percentFormat().format(data.win_rate) + "%";
       for (const [label, value] of [["Рейтинг", data.rating], ["Матчи", data.games], ["Победы", rate]]) {
@@ -425,6 +477,7 @@
         stats.append(cell);
       }
       status.replaceWith(stats);
+      if (fromLeaderboard) content.append(profileActions(data.username));
       content.append(node("h3", "", t("Полученные достижения")));
       content.append(data.achievements.length ? achievementList(data.achievements, true)
         : node("p", "muted", t("Пока нет полученных достижений.")));
@@ -451,6 +504,7 @@
   }
 
   function showLeaderboard() {
+    friendsView = null;
     const content = node("section", "profile-dialog leaderboard");
     const title = node("h2", "", t("Таблица лидеров"));
     title.id = "leaderboard-title";
@@ -459,6 +513,7 @@
     const retry = button(t("Повторить"), loadPlayers);
     content.append(title, status, retry);
     showInfo(content);
+    $("info-dialog").scrollTop = 0;
     loadPlayers();
 
     async function loadPlayers() {
@@ -487,7 +542,13 @@
         const rows = table.createTBody();
         for (const [index, player] of players.entries()) {
           const row = rows.insertRow();
-          row.append(node("td", "", index + 1), node("td", "", player.name), node("td", "", player.rating));
+          const open = () => showPlayerProfile(player.name, true);
+          const link = button(player.name, open, "leaderboard-player");
+          row.addEventListener("click", event => { if (!link.contains(event.target)) open(); });
+          link.setAttribute("aria-label", t("Профиль игрока {0}", player.name));
+          const name = node("td");
+          name.append(link);
+          row.append(node("td", "", index + 1), name, node("td", "", player.rating));
         }
         status.hidden = true;
         content.append(table);

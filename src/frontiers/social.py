@@ -11,6 +11,9 @@ from frontiers.rooms import Duel, RoomError
 
 ONLINE_SECONDS = 45
 INVITE_SECONDS = 120
+ProfileName = Annotated[
+    str, Path(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
+]
 
 
 def links(db, uid):
@@ -132,13 +135,12 @@ def install_social(app, store, rooms, current, session, admit):
         return await snapshot(await account(request))
 
     @app.get("/api/account/friends/{username}/profile")
-    def profile(
-        request: Request,
-        username: Annotated[
-            str, Path(min_length=3, max_length=24, pattern=r"^[A-Za-z0-9_]+$")
-        ],
-    ):
+    def profile(request: Request, username: ProfileName):
         return store.friend_profile(current(request, True)["id"], username)
+
+    @app.get("/api/leaderboard/{username}/profile")
+    def leaderboard_profile(username: ProfileName):
+        return store.leaderboard_profile(username)
 
     @app.post("/api/account/friends")
     async def send(body: AccountName, request: Request):
