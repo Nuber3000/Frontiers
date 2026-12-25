@@ -665,8 +665,8 @@
     window.FrontiersNavigation.syncFullscreen();
   }
   async function api(path, body, signal, checked = false) {
-    const response = await fetch(path, {
-      method: body === undefined ? "GET" : "POST", credentials: "same-origin",
+    const response = await fetch((window.FrontiersCoordinatorOrigin || "") + path, {
+      method: body === undefined ? "GET" : "POST", credentials: window.FrontiersCoordinatorOrigin ? "include" : "same-origin",
       headers: {...(body === undefined ? {} : {"Content-Type": "application/json"}),
         ...(window.FrontiersTelegram ? {"X-Frontiers-Client": "telegram"} : {})},
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -906,7 +906,8 @@
   function connect(code) {
     disconnect();
     status("Соединяемся с комнатой…");
-    const current = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/rooms/${code}`);
+    const target = new URL(window.FrontiersCoordinatorOrigin || location.origin);
+    const current = new WebSocket(`${target.protocol === "https:" ? "wss" : "ws"}://${target.host}/ws/rooms/${code}`);
     socket = current;
     current.onopen = () => {
       if (socket !== current) return;
@@ -959,6 +960,22 @@
         pendingVersion = null;
         toast(error.message);
         render();
+      });
+    } else if (state.backend === "serverless" && window.FrontiersTelegram) {
+      const room = state.code, command = {...action, version: pendingVersion};
+      window.FrontiersTelegram.call("play", {code:room, action:command}).then(next => {
+        if (state?.code === room) receive(next);
+      }).catch(async error => {
+        if (state?.code !== room) return;
+        try {
+          // A lost cloud reply may already have committed. Refresh before retrying.
+          const next = await api("/api/rooms/" + encodeURIComponent(room));
+          if (next.game?.version === command.version) {
+            receive(await api("/api/rooms/" + encodeURIComponent(room) + "/actions",command));
+          } else receive(next);
+        } catch (fallback) {
+          pendingVersion = null; toast(fallback.message || error.message); render();
+        }
       });
     } else socket.send(JSON.stringify({...action, version: pendingVersion}));
     selected = null;
@@ -2577,7 +2594,7 @@
   $("pass-button").addEventListener("click", () => send({type: "pass"}));
   $("concede-button").addEventListener("click", () => { if (confirm(t("Сдаться в этом матче?"))) send({type: "concede"}); });
   $("copy-invite").addEventListener("click", async () => {
-    const invite = `${location.origin}${i18n.homePath()}?room=${state.code}`;
+    const invite = `${window.FrontiersCoordinatorOrigin || location.origin}${i18n.homePath()}?room=${state.code}`;
     try { await navigator.clipboard.writeText(invite); toast(t("Приглашение скопировано.")); }
     catch { const content = node("div"); content.append(node("h2", "", t("Приглашение другу"))); const input = node("input"); input.value = invite; input.readOnly = true; content.append(input); showInfo(content); input.select(); }
   });

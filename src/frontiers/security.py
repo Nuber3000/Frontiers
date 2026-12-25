@@ -179,12 +179,13 @@ class AbuseGuard:
 
 class InputPolicy:
     """ASGI middleware: limit bytes and total upload time before JSON parsing."""
-    def __init__(self, app, resolver, guard, origin, hsts=False, max_bytes=65536, read_seconds=10, load_token=""):
+    def __init__(self, app, resolver, guard, origin, hsts=False, max_bytes=65536, read_seconds=10, load_token="", internal_key=""):
         if max_bytes <= 0 or read_seconds <= 0 or not math.isfinite(read_seconds):
             raise ValueError("Invalid request limits")
         self.app, self.resolver, self.guard = app, resolver, guard
         self.origin, self.hsts = urlparse(origin), hsts
         self.load_token = load_token.encode()
+        self.internal_key = ("Bearer " + internal_key).encode() if internal_key else b""
         self.max_bytes, self.read_seconds = max_bytes, read_seconds
         self.readers = Counter()
         self.total_readers = 0
@@ -211,7 +212,8 @@ class InputPolicy:
             await secured_send({"type":"http.response.start","status":status,"headers":response_headers})
             await secured_send({"type":"http.response.body","body":json.dumps({"detail":text}).encode()})
         path = scope.get("path", "")
-        if path.startswith("/api/") and not scope["state"]["load_test"]:
+        internal = path == "/api/serverless/rpc" and self.internal_key and hmac.compare_digest(self.internal_key, headers.get(b"authorization", b""))
+        if path.startswith("/api/") and not scope["state"]["load_test"] and not internal:
             try:
                 self.guard.check(source, "poll" if scope["method"] == "GET" else "entry")
             except SecurityError as error:

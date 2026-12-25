@@ -1,0 +1,14 @@
+{
+  "name": "frontiers-telegram",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "login": "tgcloud login",
+    "status": "tgcloud status",
+    "build": "uv run --project .. python ../tools/build-serverless.py",
+    "deploy": "npm run build && tgcloud push"
+  },
+  "devDependencies": {
+    "@tgcloud/cli": "0.3.0"
+  }
+}

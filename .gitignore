@@ -18,6 +18,8 @@ env/
 
 # Telegram CLI credentials and local state
 .tgcloud/
+node_modules/
+telegram/tgcloud/lib/connection.js
 
 # Local configuration and secrets
 .env

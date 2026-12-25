@@ -235,7 +235,7 @@ window.FrontiersAccounts = (() => {
     const current = syncStore.decks().find(item => item.id === deck.id);
     if (!current || JSON.stringify(payload(current.name, current)) !== JSON.stringify(payload(deck.name, deck))) throw new Error(tr("Колода изменилась. Откройте её заново перед отправкой.", "The deck changed. Reopen it before sharing."));
     const result = await call(`/api/account/decks/${encodeURIComponent(deck.id)}/share`, {});
-    const url = new URL(en() ? "/en/" : "/ru/", location.origin); url.searchParams.set("deck", result.code);
+    const url = new URL(en() ? "/en/" : "/ru/", window.FrontiersCoordinatorOrigin || location.origin); url.searchParams.set("deck", result.code);
     const section = el("section", "", "profile-dialog account-dialog"), input = el("input", "");
     section.append(el("h2", tr("Поделиться колодой", "Share deck")), el("p", deck.name));
     input.value = url.href; input.readOnly = true; input.setAttribute("aria-label", tr("Ссылка на колоду", "Deck link"));

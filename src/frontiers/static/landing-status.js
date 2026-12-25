@@ -13,7 +13,7 @@
     const request = new AbortController(); pending = request;
     const timeout = setTimeout(() => request.abort(), 6000);
     try {
-      const response = await fetch("/api/stats", {signal: request.signal, cache: "no-store"});
+      const response = await fetch((window.FrontiersCoordinatorOrigin || "") + "/api/stats", {signal: request.signal, cache: "no-store"});
       if (!response.ok) throw new Error("stats");
       const data = await response.json();
       if (pending === request) { count = data.online_rooms; render(); }
