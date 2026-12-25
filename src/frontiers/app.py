@@ -31,6 +31,7 @@ from frontiers.engine import RuleError, StaleState
 from frontiers.matchmaking import Matchmaking
 from frontiers.security import SessionSigner, DEV_KEY, AbuseGuard, SecurityError, SourceResolver, InputPolicy
 from frontiers.telegram import TelegramAuth, PLATFORM_COOKIE, SESSION_TTL
+from frontiers.telegram_backend import TelegramBackend
 from frontiers.rooms import RoomError, RoomStore
 from frontiers.public_pages import PAGES, page_path, render_page, verification_values
 
@@ -103,7 +104,9 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         max_rooms=int(os.getenv("FRONTIERS_MAX_ROOMS", "128")),
         waiting_ttl=float(os.getenv("FRONTIERS_WAITING_ROOM_TTL", "900")),
         disconnected_ttl=float(os.getenv("FRONTIERS_DISCONNECTED_ROOM_TTL", "120")))
-    matchmaking = Matchmaking(room_store, platform_wait=float(os.getenv("FRONTIERS_PLATFORM_WAIT_SECONDS", "10")))
+    service_url = os.getenv("FRONTIERS_TELEGRAM_SERVICE_URL", "").strip()
+    telegram_backend = TelegramBackend(service_url) if service_url else None
+    matchmaking = Matchmaking(room_store, platform_wait=float(os.getenv("FRONTIERS_PLATFORM_WAIT_SECONDS", "10")), telegram_worker=bool(telegram_backend))
     telegram = TelegramAuth(os.getenv("FRONTIERS_TELEGRAM_BOT_TOKEN", "").strip())
     cookie_secure = (os.getenv("FRONTIERS_SECURE_COOKIES", "0").lower() in {"1", "true", "yes"}
                      if secure_cookies is None else secure_cookies)
@@ -259,7 +262,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         room = room_store.get(code)
         return room, room.member(session(request))
 
-    account_user = install_accounts(app, accounts, guard, cookie_secure, session, matchmaking)
+    account_user = install_accounts(app, accounts, guard, cookie_secure, session, matchmaking, telegram_backend)
 
     install_social(app, accounts, room_store, account_user, session, admit)
 
@@ -397,7 +400,19 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
             return await room.broadcast(side)
 
     async def apply_action(room, side, body):
-        candidate = room.prepare(side, body.model_dump(exclude={"version"}, exclude_none=True), body.version)
+        action = body.model_dump(exclude={"version"}, exclude_none=True)
+        if room.backend == "telegram":
+            room.check_action(side)
+            try:
+                candidate = await telegram_backend.play(room.game, side, action, body.version)
+            except RoomError:
+                # The worker is stateless. Only this room owner can commit a move.
+                logger.warning("Telegram game worker unavailable, continuing locally")
+                room.backend = "primary"
+                candidate = room.game.act(side, action, body.version)
+            room.with_peaks(candidate)
+        else:
+            candidate = room.prepare(side, action, body.version)
         if candidate.phase == "finished" and room.on_finished:
             await run_in_threadpool(room.on_finished, room, candidate)
         room.commit(candidate)

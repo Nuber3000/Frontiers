@@ -234,6 +234,7 @@
     }
     if (!user) return;
     $("dashboard-player-name").textContent = user.username;
+    $("dashboard-player-name").setAttribute("aria-label", t("Профиль игрока {0}", user.username));
     $("dashboard-rating").textContent = t("Рейтинг: {0}", user.rating);
     $("dashboard-games").textContent = t("Рейтинговые матчи: {0}", user.games);
   }
@@ -453,10 +454,12 @@
     return actions;
   }
 
-  async function showPlayerProfile(name, fromLeaderboard = false) {
+  async function showPlayerProfile(name, source = "friends") {
     friendsView = null;
+    const fromLeaderboard = source === "leaderboard";
+    const own = source === "dashboard";
     const content = node("section", "profile-dialog achievements-dialog friend-profile");
-    const back = fromLeaderboard
+    const back = own ? button(t("‹ В кабинет"), () => $("info-dialog").close(), "text-button") : fromLeaderboard
       ? button(t("‹ К таблице лидеров"), showLeaderboard, "text-button")
       : button(t("‹ К списку друзей"), showFriends, "text-button");
     const status = node("p", "muted", t("Загрузка…"));
@@ -467,8 +470,10 @@
     $("info-dialog").scrollTop = 0;
     try {
       const path = fromLeaderboard ? "/api/leaderboard" : friendsPath;
-      const data = await api(path + "/" + encodeURIComponent(name) + "/profile", undefined, AbortSignal.timeout(6000));
+      const url = own ? "/api/account/profile" : path + "/" + encodeURIComponent(name) + "/profile";
+      const data = await api(url, undefined, AbortSignal.timeout(6000));
       if (!content.isConnected || !$("info-dialog").open) return;
+      content.querySelector("h2").textContent = data.username;
       const stats = node("dl", "friend-stats");
       const rate = data.win_rate === null ? "—" : percentFormat().format(data.win_rate) + "%";
       for (const [label, value] of [["Рейтинг", data.rating], ["Матчи", data.games], ["Победы", rate]]) {
@@ -542,7 +547,7 @@
         const rows = table.createTBody();
         for (const [index, player] of players.entries()) {
           const row = rows.insertRow();
-          const open = () => showPlayerProfile(player.name, true);
+          const open = () => showPlayerProfile(player.name, "leaderboard");
           const link = button(player.name, open, "leaderboard-player");
           row.addEventListener("click", event => { if (!link.contains(event.target)) open(); });
           link.setAttribute("aria-label", t("Профиль игрока {0}", player.name));
@@ -2490,6 +2495,7 @@
   $("dashboard-decks").addEventListener("click", openDeckEditor);
   $("social-notice").addEventListener("click", showFriends);
   $("dashboard-friends").addEventListener("click", showFriends);
+  $("dashboard-player-name").addEventListener("click", () => showPlayerProfile(window.FrontiersAccounts.user.username, "dashboard"));
   $("dashboard-achievements").addEventListener("click", showAchievements);
   $("match-history").addEventListener("click", showMatchHistory);
   $("saved-decks").addEventListener("click", showSavedDecks);

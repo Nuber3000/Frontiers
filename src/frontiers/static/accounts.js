@@ -4,6 +4,7 @@ window.FrontiersAccounts = (() => {
   const results = new Set();
   let historyRequest = null, historyStore = null, legacyMigrated = false;
   let authEvents = null;
+  let telegramRequired = false;
   function closeAuth() { document.getElementById("account-auth-dialog").close(); }
   function chooseGuest() {
     closeAuth();
@@ -114,6 +115,7 @@ window.FrontiersAccounts = (() => {
     const heading = el("h2", registering ? tr("Создать аккаунт", "Create account") : tr("Вход в аккаунт", "Sign in"));
     heading.id = "account-auth-title"; section.append(heading);
     const username = el("input", ""), password = el("input", ""), confirmation = el("input", "");
+    signal.addEventListener("abort", () => { password.value = confirmation.value = ""; });
     username.id = "account-username"; username.name = "username"; username.autocomplete = "username";
     username.minLength = 3; username.maxLength = 24; username.pattern = "[A-Za-z0-9_]+"; username.required = true;
     password.id = "account-password"; password.name = "password"; password.type = "password";
@@ -122,6 +124,7 @@ window.FrontiersAccounts = (() => {
     const fields = [[username, tr("Логин: 3–24 латинских буквы, цифры или _", "Username: 3–24 letters, numbers or _")],
       [password, registering ? tr("Пароль: 8–20 символов", "Password: 8–20 characters") : tr("Пароль", "Password")]];
     if (registering) {
+      if (telegramRequired) section.append(el("p", tr("Для регистрации потребуется код из Telegram.", "You’ll need a Telegram code to register."), "muted"));
       confirmation.id = "account-confirm-password"; confirmation.name = "password-confirmation"; confirmation.type = "password";
       confirmation.autocomplete = "new-password"; confirmation.minLength = 8; confirmation.maxLength = 20; confirmation.required = true;
       fields.push([confirmation, tr("Повторите пароль", "Confirm password")]);
@@ -135,13 +138,48 @@ window.FrontiersAccounts = (() => {
     const availability = () => { if (!form.getAttribute("aria-busy")) submit.disabled = !navigator.onLine; };
     window.addEventListener("online", availability, {signal}); window.addEventListener("offline", availability, {signal});
     form.append(error, submit);
+    let code;
+    function showVerification(url) {
+      heading.textContent = tr("Код Telegram", "Telegram code");
+      section.querySelectorAll("p.muted").forEach(note => note.remove());
+      const link = el("a", tr("Открыть бота в Telegram ↗", "Open Telegram bot ↗"), "telegram-link");
+      link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      if (window.Telegram?.WebApp?.openTelegramLink) link.addEventListener("click", event => {
+        event.preventDefault();
+        window.Telegram.WebApp.openTelegramLink(url);
+      });
+      code = el("input", "");
+      code.id = "telegram-code"; code.inputMode = "numeric"; code.autocomplete = "one-time-code";
+      code.required = true; code.pattern = "[0-9]{8}"; code.maxLength = 8;
+      const title = el("label", tr("Код из 8 цифр", "8-digit code")); title.htmlFor = code.id;
+      const retry = action(tr("Запросить новый код", "Request a new code"), () => {
+        if (submit.disabled) return;
+        code.required = false; code.value = "";
+        form.requestSubmit();
+        code.required = true;
+      }, "text-button");
+      submit.textContent = tr("Создать аккаунт", "Create account");
+      form.replaceChildren(el("p", tr(
+        `Нажмите «Старт» в чате с ботом и введите здесь код для ${username.value}. Срок действия запроса — 5 минут.`,
+        `Tap Start in the bot chat and enter the code for ${username.value} here. Your request expires in 5 minutes.`
+      )), link, title, code, error, submit, retry);
+      link.focus({preventScroll: true});
+      authDialog.scrollTop = 0;
+    }
     form.addEventListener("submit", async event => {
       event.preventDefault(); if (!form.reportValidity() || submit.disabled) return;
       submit.disabled = true; form.setAttribute("aria-busy", "true"); error.hidden = true;
       try {
-        await call("/api/account/" + mode, {username: username.value, password: password.value});
+        const body = {username: username.value, password: password.value};
+        if (code?.value) body.telegram_code = code.value;
+        const reply = await call("/api/account/" + mode, body, signal);
+        if (signal.aborted) return;
+        if (registering && reply.telegram_url) {
+          showVerification(reply.telegram_url);
+          return;
+        }
         password.value = confirmation.value = ""; location.reload();
-      } catch (failure) { error.textContent = failure.message; error.hidden = false; }
+      } catch (failure) { error.textContent = window.FrontiersI18n.errorText(failure.message); error.hidden = false; }
       finally { form.removeAttribute("aria-busy"); submit.disabled = !navigator.onLine; }
     });
     section.append(form, action(registering ? tr("Уже есть аккаунт? Войти", "Already have an account? Sign in") : tr("Нет аккаунта? Создать", "New here? Create an account"), () => authForm(registering ? "login" : "register"), "text-button"));
@@ -236,7 +274,9 @@ window.FrontiersAccounts = (() => {
       local = profile; call = api; open = showInfo; notify = toast;
       try {
         if (!navigator.onLine) throw new TypeError("offline");
-        user = (await call("/api/account", undefined, AbortSignal.timeout(4000))).user;
+        const account = await call("/api/account", undefined, AbortSignal.timeout(4000));
+        user = account.user;
+        telegramRequired = !!account.telegram_required;
         await window.FrontiersDeckSync.remember(user);
       } catch (error) {
         if (error.status && error.status < 500) throw error;

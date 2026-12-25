@@ -1,0 +1,17 @@
+services:
+  telegram-service:
+    image: ${FRONTIERS_IMAGE:?Provide a pinned release image}
+    command: ["uvicorn", "frontiers.telegram_service:create_service", "--factory", "--host", "0.0.0.0", "--port", "8010", "--no-access-log"]
+    restart: unless-stopped
+    environment:
+      FRONTIERS_PUBLIC_ORIGIN: ${FRONTIERS_PUBLIC_ORIGIN:-https://frontiersgame.top}
+      FRONTIERS_TELEGRAM_BOT_TOKEN: ${FRONTIERS_TELEGRAM_BOT_TOKEN:-}
+      FRONTIERS_TELEGRAM_SERVICE_KEY: ${FRONTIERS_TELEGRAM_SERVICE_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz',timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

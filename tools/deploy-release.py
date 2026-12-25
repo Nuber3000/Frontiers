@@ -2,14 +2,18 @@
 
 import argparse
 import base64
+import getpass
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
+import sys
 import time
 from copy import deepcopy
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -86,8 +90,35 @@ def remove_previous_image(run, previous, replacement_id):
     return "removed"
 
 
-def release_override(existing, image, has_data_mount=False):
-    """Change only the release image and account storage in the private override."""
+def ask_bot_token():
+    if not sys.stdin.isatty():
+        raise SystemExit("Use an interactive server terminal")
+    token = getpass.getpass("BotFather token (hidden): ").strip()
+    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{20,}", token):
+        raise SystemExit("Invalid bot token format")
+    try:
+        for method in ("getMe", "getWebhookInfo"):
+            conn = HTTPSConnection("api.telegram.org", timeout=10)
+            try:
+                conn.request("POST", f"/bot{token}/{method}", b"")
+                data = json.loads(conn.getresponse().read(65536))
+            finally:
+                conn.close()
+            if not data.get("ok"):
+                raise SystemExit("Bot API rejected the token")
+            if method == "getMe":
+                print("Telegram bot: @" + data["result"]["username"])
+            elif data["result"].get("url"):
+                raise SystemExit(
+                    "Bot already has a webhook. Configure a dedicated bot."
+                )
+    except (OSError, HTTPException, ValueError, KeyError):
+        raise SystemExit("Cannot verify the Telegram bot") from None
+    return token
+
+
+def release_override(existing, image, has_data_mount=False, bot_token=None):
+    """Keep app and any enabled bot on the same release, preserving host settings."""
     if not PINNED_IMAGE.fullmatch(image):
         raise ValueError("Expected a pinned Frontiers revision")
     result = deepcopy(existing)
@@ -97,6 +128,47 @@ def release_override(existing, image, has_data_mount=False):
         raise TypeError("Review the non-mapping environment override before deploying")
     app["image"] = image
     environment["FRONTIERS_DATA_DIR"] = "/data"
+    if bot_token:
+        if "telegram-service" in result["services"]:
+            raise ValueError("Telegram service is already configured")
+        # This override stays root-only on the host. No secrets in command arguments.
+        private = {
+            "FRONTIERS_TELEGRAM_BOT_TOKEN": bot_token,
+            "FRONTIERS_TELEGRAM_SERVICE_KEY": secrets.token_urlsafe(32),
+        }
+        environment.update(
+            private, FRONTIERS_TELEGRAM_SERVICE_URL="http://telegram-service:8010"
+        )
+        result["services"]["telegram-service"] = {
+            "environment": private,
+            "command": [
+                "uvicorn",
+                "frontiers.telegram_service:create_service",
+                "--factory",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "8010",
+                "--no-access-log",
+            ],
+            "restart": "unless-stopped",
+            "read_only": True,
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "healthcheck": {
+                "test": [
+                    "CMD",
+                    "python",
+                    "-c",
+                    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz',timeout=3).close()",
+                ],
+                "interval": "5s",
+                "timeout": "5s",
+                "retries": 8,
+            },
+        }
+    if "telegram-service" in result["services"]:
+        result["services"]["telegram-service"]["image"] = image
     if not has_data_mount:
         volumes = app.setdefault("volumes", [])
         if any(
@@ -135,7 +207,14 @@ def main():
     parser.add_argument(
         "--wait", action="store_true", help="Wait for online rooms to empty"
     )
+    parser.add_argument(
+        "--enable-telegram",
+        action="store_true",
+        help="Enable registration verification on this host",
+    )
     args = parser.parse_args()
+    if args.enable_telegram and args.remote:
+        parser.error("Enter the bot token directly on the server")
     if args.remote and not args.revision:
         remote = subprocess.check_output(
             ["git", "ls-remote", "--exit-code", "origin", "refs/heads/main"],
@@ -291,7 +370,10 @@ def main():
             ):
                 raise RuntimeError("Public session cookie check failed")
         with urlopen("https://frontiersgame.top/api/account", timeout=15) as response:
-            if json.load(response) != {"user": None}:
+            if json.load(response) not in (
+                {"user": None},
+                {"user": None, "telegram_required": True},
+            ):
                 raise RuntimeError("Public account endpoint check failed")
         for path, status in (
             ("/api/account/decks", 401),
@@ -332,8 +414,11 @@ def main():
         report["previous_image"] = app["Config"]["Image"]
         image = "ghcr.io/nuber3000/frontiers:sha-" + args.revision
         report["image"] = image
+        if args.enable_telegram and report["previous_image"] != image:
+            raise SystemExit("Enable Telegram on the current release only")
         if (
-            report["previous_image"] == image
+            not args.enable_telegram
+            and report["previous_image"] == image
             and app["State"].get("Health", {}).get("Status") == "healthy"
             and (app["Config"].get("Labels") or {}).get(
                 "org.opencontainers.image.revision"
@@ -363,7 +448,18 @@ def main():
         existing = (
             json.loads(overlay.read_text(encoding="utf-8")) if overlay.exists() else {}
         )
-        plan = release_override(existing, image, bool(mounts))
+        if args.enable_telegram and (
+            "telegram-service" in current["services"]
+            or env.get("FRONTIERS_TELEGRAM_SERVICE_URL")
+        ):
+            raise RuntimeError("Telegram is already configured")
+        plan = release_override(
+            existing,
+            image,
+            bool(mounts),
+            ask_bot_token() if args.enable_telegram else None,
+        )
+        worker = "telegram-service" in plan["services"]
         temporary_caddy = maintenance_config(original_caddy)
         print("Pulling published image; running service remains online...", flush=True)
         report["status"] = "pulling"
@@ -383,6 +479,8 @@ def main():
         smoke = stage / "container_smoke.py"
         if smoke.is_symlink():
             raise RuntimeError("Refusing symlink runtime check")
+        shutil.copyfile(smoke, backup / "container_smoke.py")
+        os.chmod(backup / "container_smoke.py", 0o600)
         os.chmod(smoke, 0o644)
         print("Checking the image in an isolated container...", flush=True)
         run(
@@ -465,6 +563,16 @@ def main():
         compose("config", "--quiet")
         report["status"] = "updating"
         save_report()
+        if worker:
+            compose(
+                "up",
+                "-d",
+                "--no-deps",
+                "--wait",
+                "--wait-timeout",
+                "90",
+                "telegram-service",
+            )
         compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "90", "app")
         new = inspect("app")
         if (
@@ -477,6 +585,15 @@ def main():
             raise RuntimeError("Persistent storage is not mounted read/write")
         code = "import os,sqlite3;assert os.environ['FRONTIERS_DATA_DIR']=='/data';c=sqlite3.connect('/data/accounts.sqlite3');assert c.execute('PRAGMA user_version').fetchone()[0]==1;assert c.execute(\"SELECT count(*) FROM sqlite_master WHERE name IN ('users','decks','results','rating_changes','match_history')\").fetchone()[0]==5;c.close();print('ok')"
         compose("exec", "-T", "app", "python", "-c", code)
+        if worker:
+            compose(
+                "exec",
+                "-T",
+                "app",
+                "python",
+                "-c",
+                "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/account', timeout=4))['telegram_required']",
+            )
         report["data_mount"] = {
             "type": data[0]["Type"],
             "name": data[0].get("Name", ""),
@@ -495,11 +612,26 @@ def main():
         report["error"] = str(error)
         if app_changed:
             try:
+                if args.enable_telegram:
+                    try:
+                        compose("rm", "-s", "-f", "telegram-service")
+                    except (RuntimeError, subprocess.SubprocessError):
+                        report["worker_cleanup"] = "check_manually"
                 if (backup / "compose.override.yaml").exists():
                     overlay.write_bytes((backup / "compose.override.yaml").read_bytes())
                     os.chmod(overlay, 0o600)
                 else:
                     overlay.unlink(missing_ok=True)
+                if "telegram-service" in existing.get("services", {}):
+                    compose(
+                        "up",
+                        "-d",
+                        "--no-deps",
+                        "--wait",
+                        "--wait-timeout",
+                        "90",
+                        "telegram-service",
+                    )
                 compose(
                     "up", "-d", "--no-deps", "--wait", "--wait-timeout", "90", "app"
                 )

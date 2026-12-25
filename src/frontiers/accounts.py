@@ -53,6 +53,7 @@ class Credentials(AccountName):
 class Registration(Credentials):
     # New passwords follow the current policy; existing hashes remain usable.
     password: str = Field(min_length=8, max_length=20)
+    telegram_code: str | None = Field(default=None, pattern=r"^[0-9]{8}$")
 
 
 class PasswordChange(BaseModel):
@@ -210,6 +211,7 @@ class Accounts:
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.executescript("""
                 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE NOT NULL,salt BLOB NOT NULL,password BLOB NOT NULL,rating INTEGER NOT NULL DEFAULT 1000,games INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS telegram_accounts(user_id TEXT PRIMARY KEY REFERENCES users(id),telegram_id INTEGER UNIQUE NOT NULL);
                 CREATE TABLE IF NOT EXISTS friends(user_id TEXT NOT NULL REFERENCES users(id),friend_id TEXT NOT NULL REFERENCES users(id),PRIMARY KEY(user_id,friend_id),CHECK(user_id<>friend_id));
                 CREATE TABLE IF NOT EXISTS friendships(
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -283,7 +285,7 @@ class Accounts:
             ).fetchone()
         return dict(row) if row else None
 
-    def authenticate(self, username, password, register=False):
+    def authenticate(self, username, password, register=False, telegram_id=None):
         username = username.lower()
         with self.lock:
             row = self.db.execute(
@@ -303,6 +305,14 @@ class Accounts:
                         "INSERT INTO users(id,username,salt,password) VALUES(?,?,?,?)",
                         (uid, username, salt, computed),
                     )
+                    if (
+                        telegram_id is not None
+                        and not self.db.execute(
+                            "INSERT INTO telegram_accounts VALUES(?,?) ON CONFLICT(telegram_id) DO NOTHING",
+                            (uid, telegram_id),
+                        ).rowcount
+                    ):
+                        raise RoomError("Этот Telegram уже привязан к аккаунту.", 409)
             except sqlite3.IntegrityError:
                 raise RoomError("Этот логин уже занят.", 409) from None
         else:
@@ -800,7 +810,9 @@ class Accounts:
             )
 
 
-def install_accounts(app, store, guard, secure, game_session, queue):
+def install_accounts(
+    app, store, guard, secure, game_session, queue, telegram_backend=None
+):
     cookie = "__Host-frontiers_account" if secure else "frontiers_account"
     slots = asyncio.Semaphore(2)
     guard.limits["auth"] = (3, 10)
@@ -829,7 +841,15 @@ def install_accounts(app, store, guard, secure, game_session, queue):
 
     @app.get("/api/account")
     def account(request: Request):
-        return {"user": current(request)}
+        data = {"user": current(request)}
+        if telegram_backend:
+            data["telegram_required"] = True
+        return data
+
+    @app.get("/api/account/profile")
+    def own_profile(request: Request):
+        with store.lock:
+            return store._profile(current(request, True))
 
     @app.get("/api/account/achievements")
     def achievements(request: Request):
@@ -854,10 +874,34 @@ def install_accounts(app, store, guard, secure, game_session, queue):
 
     async def authenticate(body, request, response, register):
         guard.check(request.state.source, "auth")
+        telegram_id = None
+        if register and telegram_backend:
+            with store.lock:
+                if store.db.execute(
+                    "SELECT 1 FROM users WHERE username=?", (body.username.lower(),)
+                ).fetchone():
+                    raise RoomError("Этот логин уже занят.", 409)
+            identity = game_session(
+                request, response if body.telegram_code is None else None
+            )
+            browser = hashlib.sha256(("registration:" + identity).encode()).hexdigest()
+            proof = await telegram_backend.verify(
+                browser, body.username, body.telegram_code
+            )
+            if body.telegram_code is None:
+                response.status_code = 202
+                return proof
+            telegram_id = proof
+        elif register and body.telegram_code is not None:
+            raise RoomError("Сервис Telegram недоступен. Повторите позже.", 503)
         try:
             async with asyncio.timeout(10):
                 token, user = await hash_work(
-                    store.authenticate, body.username, body.password, register
+                    store.authenticate,
+                    body.username,
+                    body.password,
+                    register,
+                    telegram_id,
                 )
         except TimeoutError:
             raise RoomError("Сервис входа занят. Повторите позже.", 503) from None

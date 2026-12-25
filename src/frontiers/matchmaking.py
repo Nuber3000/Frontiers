@@ -23,10 +23,11 @@ class Matchmaking:
     MATCHED_TTL = 60
     MAX_SEARCHES = 256
 
-    def __init__(self, rooms: RoomStore, platform_wait: float = 10):
+    def __init__(self, rooms: RoomStore, platform_wait: float = 10, *, telegram_worker=False):
         if not math.isfinite(platform_wait) or platform_wait < 0:
             raise ValueError("Platform wait must be finite and nonnegative")
         self.platform_wait = platform_wait
+        self.telegram_worker = telegram_worker
         self.rooms = rooms
         self.searches: dict[str, Search] = {}
 
@@ -83,7 +84,7 @@ class Matchmaking:
         if search.room is None:
             return {"status": "waiting", "platform": search.platform,
                     "scope": "all" if time.monotonic() - search.started_at >= self.platform_wait else "platform"}
-        return {"status": "matched", "backend": "primary", "room": search.room.view(search.room.member(session))}
+        return {"status": "matched", "backend": search.room.backend, "room": search.room.view(search.room.member(session))}
 
     def _pair(self) -> None:
         # Called synchronously without awaits in the one owning event loop:
@@ -99,6 +100,8 @@ class Matchmaking:
             guest, second = waiting[guest_index]
             room = self.rooms.create(host, first.name, source=first.source, account_id=first.account_id)
             room.join(guest, second.name, account_id=second.account_id)
+            if self.telegram_worker and first.platform == second.platform == "telegram":
+                room.backend = "telegram"
             room.ranked=bool(first.account_id and second.account_id and first.account_id!=second.account_id)
             first.room = second.room = room
             first.expires_at = second.expires_at = now + self.MATCHED_TTL

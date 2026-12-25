@@ -50,6 +50,7 @@ class Room:
     revision: int = 0
     source: str = ""
     ranked: bool = False
+    backend: str = "primary"
     duel: Duel | None = field(default=None, repr=False)
     on_finished: object = field(default=None, repr=False)
     waiting_since: float = field(default_factory=lambda: time.monotonic())
@@ -135,6 +136,10 @@ class Room:
         self.commit(candidate)
 
     def prepare(self, side: int, action: dict, version: int) -> Game:
+        self.check_action(side)
+        return self.with_peaks(self.game.act(side, action, version))
+
+    def check_action(self, side: int) -> None:
         self.ensure_alive()
         if not self.game:
             raise RoomError("Сначала оба игрока должны подтвердить готовность.", 409)
@@ -145,7 +150,8 @@ class Room:
         if len(times) >= 180:
             raise RoomError("Слишком много команд. Подождите несколько секунд.", 429)
         times.append(now)
-        candidate = self.game.act(side, action, version)
+
+    def with_peaks(self, candidate: Game) -> Game:
         # Keep peaks even when weather or executions later reduce the score.
         if self.on_finished:
             candidate.peak_scores = tuple(

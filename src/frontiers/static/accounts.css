@@ -3,6 +3,8 @@
 .account-dialog > button { margin: .35rem .5rem .35rem 0; }
 .account-form { display: grid; gap: .7rem; }
 .account-form button { width: 100%; }
+.account-form .telegram-link { color: var(--gold); padding-block: .5rem; }
+#telegram-code { letter-spacing: .24em; font-variant-numeric: tabular-nums; }
 #account-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 .offline-dialog progress { width: 100%; accent-color: #c5a25e; }
