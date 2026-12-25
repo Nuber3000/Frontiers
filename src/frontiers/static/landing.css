@@ -42,6 +42,15 @@ body:not(.in-room) > footer, body:not(.in-room) #connection, body:not(.in-room) 
 .leaderboard-table th:first-child, .leaderboard-table td:first-child { width: 3.75rem; text-align: center; }
 .leaderboard-table th:last-child, .leaderboard-table td:last-child { width: 5rem; text-align: right; }
 .leaderboard-table td { overflow-wrap: anywhere; }
+.leaderboard-table tbody tr { cursor: pointer; }
+.leaderboard-table tbody tr:is(:hover, :focus-within) { background: rgb(202 164 94 / 12%); }
+.leaderboard-table .leaderboard-player {
+  background: none; border: 0; padding: 3px 0; color: var(--gold); font: inherit;
+  text-align: left; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
+.leaderboard-player:is(:hover, :focus-visible) { text-decoration: underline; }
+.profile-actions { display: grid; gap: 8px; margin: -6px 0 22px; text-align: center; color: var(--gold); }
+.profile-actions span:empty { display: none; }
 .leaderboard-table tbody tr:nth-child(-n+3) td:first-child { color: var(--gold); font-weight: bold; }
 .support-copy h2, .rules-copy h2 { padding-right: 30px; }
 .support-copy > p { color: var(--muted); }
