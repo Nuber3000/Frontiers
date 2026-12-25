@@ -36,6 +36,12 @@ jobs:
       - name: Run tests
         run: uv run --locked --extra test python -X utf8 -m unittest discover -s tests -v
 
+      - name: Check Telegram engine compatibility
+        run: |
+          uv run --locked python tools/build-serverless.py
+          git diff --exit-code -- telegram/tgcloud/lib/rules.js src/frontiers/serverless_rules.py
+          uv run --locked --extra test python tests/check_serverless_engine.py
+
       - name: Install browser test dependencies
         run: |
           uv sync --locked --extra test --extra browser
@@ -50,6 +56,7 @@ jobs:
           uv run --locked --extra test --extra browser python -X utf8 tests/browser_rating.py --browser chromium
           uv run --locked --extra test --extra browser python -X utf8 tests/browser_registration.py --browser chromium
           uv run --locked --extra test --extra browser python -X utf8 tests/browser_telegram.py --channel chromium
+          uv run --locked --extra test --extra browser python -X utf8 tests/browser_serverless.py --browser chromium
 
       - name: Build Docker image
         run: docker build -t frontiers:ci .

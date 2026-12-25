@@ -16,6 +16,7 @@ class Search:
     started_at: float = 0
     source: str = ""
     account_id: str | None = None
+    telegram_id: int | None = None
 
 
 class Matchmaking:
@@ -39,7 +40,7 @@ class Matchmaking:
             ):
                 del self.searches[session]
 
-    def start(self, session: str, name: str, *, platform: str = "web", source: str = "", account_id: str | None = None, admit=None) -> dict:
+    def start(self, session: str, name: str, *, platform: str = "web", source: str = "", account_id: str | None = None, telegram_id: int | None = None, admit=None) -> dict:
         if platform not in {"web", "telegram"}:
             raise ValueError("Unknown platform")
         self.cleanup()
@@ -51,7 +52,7 @@ class Matchmaking:
             if len(self.searches) >= self.MAX_SEARCHES:
                 raise RoomError("Очередь поиска заполнена. Попробуйте позже.", 503)
             now = time.monotonic()
-            self.searches[session] = Search(name, now + self.WAITING_TTL, platform=platform, started_at=now, source=source, account_id=account_id)
+            self.searches[session] = Search(name, now + self.WAITING_TTL, platform=platform, started_at=now, source=source, account_id=account_id, telegram_id=telegram_id)
         return self._status(session)
 
     def status(self, session: str) -> dict:
@@ -101,7 +102,9 @@ class Matchmaking:
             room = self.rooms.create(host, first.name, source=first.source, account_id=first.account_id)
             room.join(guest, second.name, account_id=second.account_id)
             if self.telegram_worker and first.platform == second.platform == "telegram":
-                room.backend = "telegram"
+                room.backend = self.telegram_worker if isinstance(self.telegram_worker, str) else "telegram"
+                room.seats[0].telegram_id = first.telegram_id
+                room.seats[1].telegram_id = second.telegram_id
             room.ranked=bool(first.account_id and second.account_id and first.account_id!=second.account_id)
             first.room = second.room = room
             first.expires_at = second.expires_at = now + self.MATCHED_TTL
@@ -121,6 +124,8 @@ class Matchmaking:
             for j in range(i + 1, len(waiting)):
                 b, second = waiting[j]
                 if first.account_id and first.account_id == second.account_id:
+                    continue
+                if first.telegram_id and first.telegram_id == second.telegram_id:
                     continue
                 same = first.platform == second.platform
                 if not same and (fallback or now - max(first.started_at, second.started_at) < self.platform_wait):

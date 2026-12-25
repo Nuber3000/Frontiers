@@ -13,13 +13,14 @@ SESSION_TTL = 604800
 
 
 class TelegramAuth:
-    def __init__(self, bot_token: str):
-        self.enabled = bool(bot_token)
+    def __init__(self, bot_token: str, proof_key: str = ""):
+        self.enabled = bool(bot_token or proof_key)
+        self.bot_enabled = bool(bot_token)
         self.key = hmac.digest(b"WebAppData", bot_token.encode(), "sha256")
-        self.session_key = hmac.digest(bot_token.encode(), b"FrontiersTelegramSession/v1", "sha256")
+        self.session_key = hmac.digest((proof_key or bot_token).encode(), b"FrontiersTelegramSession/v1", "sha256")
 
     def validate(self, init_data: str) -> dict:
-        if not self.enabled:
+        if not self.bot_enabled:
             raise RoomError("Вход через Telegram пока не настроен.", 503)
         try:
             pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=True,
@@ -49,13 +50,18 @@ class TelegramAuth:
         signature = hmac.new(self.session_key, f"{session}:{payload}".encode(), hashlib.sha256).hexdigest()
         return f"{payload}.{signature}"
 
-    def platform(self, session: str, proof: str) -> str:
+    def user_id(self, session: str, proof: str) -> int | None:
         if self.enabled and len(proof) <= 128:
             try:
                 expiry, user, signature = proof.split(".")
                 expected = hmac.new(self.session_key, f"{session}:{expiry}.{user}".encode(), hashlib.sha256).hexdigest()
                 if int(expiry) > time.time() and hmac.compare_digest(expected.encode(), signature.encode()):
-                    return "telegram"
+                    user_id = int(user)
+                    if 0 < user_id < 2**53:
+                        return user_id
             except (ValueError, UnicodeError):
                 pass
-        return "web"
+        return None
+
+    def platform(self, session: str, proof: str) -> str:
+        return "telegram" if self.user_id(session, proof) is not None else "web"

@@ -44,8 +44,8 @@
             callback: async token => {
               cancel.disabled = true;
               try {
-                const response = await fetch("/api/security/verify", {
-                  method: "POST", credentials: "same-origin", headers: {"Content-Type":"application/json"},
+                const response = await fetch((window.FrontiersCoordinatorOrigin || "") + "/api/security/verify", {
+                  method: "POST", credentials: window.FrontiersCoordinatorOrigin ? "include" : "same-origin", headers: {"Content-Type":"application/json"},
                   body: JSON.stringify({challenge: challenge.challenge, token}), signal: AbortSignal.timeout(10000),
                 });
                 const result = await response.json();

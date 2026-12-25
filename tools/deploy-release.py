@@ -21,7 +21,7 @@ from urllib.request import Request, urlopen
 PINNED_IMAGE = re.compile(r"ghcr\.io/nuber3000/frontiers:sha-[0-9a-f]{40}")
 
 
-def remote_deploy(revision):
+def remote_deploy(revision, reconfigure=False):
     script = Path(__file__).resolve()
     smoke = script.parents[1] / "tests" / "container_smoke.py"
     files = {
@@ -43,7 +43,7 @@ for name, data in files.items():
 console = stage / "console.log"
 with console.open("w", encoding="utf-8") as log:
     process = subprocess.Popen(
-        [sys.executable, "-u", str(stage / "deploy-release.py"), revision, "--wait"],
+        [sys.executable, "-u", str(stage / "deploy-release.py"), revision, "--wait", *flags],
         stdin=subprocess.DEVNULL,
         stdout=log,
         stderr=subprocess.STDOUT,
@@ -66,7 +66,8 @@ raise SystemExit(status)
             "frontiers-admin",
             "sudo -n python3 -",
         ],
-        input=f"files = {files!r}\nrevision = {revision!r}\n" + launcher,
+        input=f"files = {files!r}\nrevision = {revision!r}\nflags = {['--reconfigure'] if reconfigure else []!r}\n"
+        + launcher,
         encoding="utf-8",
         check=False,
     ).returncode
@@ -212,6 +213,11 @@ def main():
         action="store_true",
         help="Enable registration verification on this host",
     )
+    parser.add_argument(
+        "--reconfigure",
+        action="store_true",
+        help="Apply staged host settings on the current release",
+    )
     args = parser.parse_args()
     if args.enable_telegram and args.remote:
         parser.error("Enter the bot token directly on the server")
@@ -226,7 +232,7 @@ def main():
     if not args.revision or not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("Expected a published 40-character commit SHA")
     if args.remote:
-        raise SystemExit(remote_deploy(args.revision))
+        raise SystemExit(remote_deploy(args.revision, args.reconfigure))
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         parser.error("Run on the server as root or use --remote")
     import fcntl
@@ -418,6 +424,7 @@ def main():
             raise SystemExit("Enable Telegram on the current release only")
         if (
             not args.enable_telegram
+            and not args.reconfigure
             and report["previous_image"] == image
             and app["State"].get("Health", {}).get("Status") == "healthy"
             and (app["Config"].get("Labels") or {}).get(

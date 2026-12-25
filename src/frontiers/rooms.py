@@ -40,6 +40,7 @@ class Seat:
     deck: list[str] = field(default_factory=lambda: list(STARTER_DECK))
     ready: bool = False
     account_id: str | None = None
+    telegram_id: int | None = None
 
 
 @dataclass
@@ -175,7 +176,7 @@ class Room:
                 invitation = "declined"
         return {
             "duel": invitation,
-            "code": self.code, "me": side, "revision": self.revision, "ranked": self.ranked,
+            "code": self.code, "me": side, "revision": self.revision, "ranked": self.ranked, "backend": self.backend,
             "duel_seconds": max(0, duel.expires - time.monotonic()) if duel else None,
             "waiting_seconds": max(0, int(self.waiting_ttl - (time.monotonic() - self.waiting_since)))
                                if self.waiting_ttl and (self.game is None or self.game.phase == "finished") else None,

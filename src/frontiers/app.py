@@ -22,6 +22,7 @@ from frontiers.accounts import Accounts, install_accounts, label
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -32,6 +33,7 @@ from frontiers.matchmaking import Matchmaking
 from frontiers.security import SessionSigner, DEV_KEY, AbuseGuard, SecurityError, SourceResolver, InputPolicy
 from frontiers.telegram import TelegramAuth, PLATFORM_COOKIE, SESSION_TTL
 from frontiers.telegram_backend import TelegramBackend
+from frontiers.serverless import Coordinator, install_serverless
 from frontiers.rooms import RoomError, RoomStore
 from frontiers.public_pages import PAGES, page_path, render_page, verification_values
 
@@ -57,7 +59,8 @@ class NameBody(BaseModel):
 
 class TelegramBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    init_data: str = Field(min_length=1, max_length=16384)
+    init_data: str = Field(default="", max_length=16384)
+    cloud_proof: str = Field(default="", max_length=64)
 
 
 class ChallengeBody(BaseModel):
@@ -105,9 +108,10 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         waiting_ttl=float(os.getenv("FRONTIERS_WAITING_ROOM_TTL", "900")),
         disconnected_ttl=float(os.getenv("FRONTIERS_DISCONNECTED_ROOM_TTL", "120")))
     service_url = os.getenv("FRONTIERS_TELEGRAM_SERVICE_URL", "").strip()
+    cloud = Coordinator()
     telegram_backend = TelegramBackend(service_url) if service_url else None
-    matchmaking = Matchmaking(room_store, platform_wait=float(os.getenv("FRONTIERS_PLATFORM_WAIT_SECONDS", "10")), telegram_worker=bool(telegram_backend))
-    telegram = TelegramAuth(os.getenv("FRONTIERS_TELEGRAM_BOT_TOKEN", "").strip())
+    matchmaking = Matchmaking(room_store, platform_wait=float(os.getenv("FRONTIERS_PLATFORM_WAIT_SECONDS", "10")), telegram_worker="serverless" if cloud.enabled else bool(telegram_backend))
+    telegram = TelegramAuth(os.getenv("FRONTIERS_TELEGRAM_BOT_TOKEN", "").strip(), cloud.key if cloud.enabled else "")
     cookie_secure = (os.getenv("FRONTIERS_SECURE_COOKIES", "0").lower() in {"1", "true", "yes"}
                      if secure_cookies is None else secure_cookies)
     metrics_token = os.getenv("FRONTIERS_METRICS_TOKEN", "").strip()
@@ -155,6 +159,9 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                 await task
 
     app = FastAPI(title="Frontiers", version="0.1.0", lifespan=lifespan)
+    if cloud.key:
+        app.add_middleware(CORSMiddleware,allow_origins=[cloud.origin],allow_credentials=True,
+                           allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type","X-Frontiers-Client"])
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.state.rooms = room_store
     app.state.sessions = sessions
@@ -164,7 +171,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
 
     @app.middleware("http")
     async def request_policy(request: Request, call_next):
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and not same_origin(
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("origin") != (cloud.origin or "__disabled__") and not same_origin(
                 request.headers.get("origin"), request.headers.get("host")):
             return JSONResponse({"detail": "Запрос с другого сайта запрещён."}, status_code=403)
         response = await call_next(request)
@@ -227,7 +234,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         identity = digest(nonce)
         response.set_cookie(cookie_name, token, httponly=True, secure=cookie_secure,
                             samesite="none" if cookie_secure and (
-                                request.url.path == "/api/telegram/session" or
+                                request.url.path in {"/api/telegram/session", "/api/serverless/launch"} or
                                 telegram.platform(identity, request.cookies.get(platform_cookie, "")) == "telegram"
                             ) else "strict", max_age=SESSION_TTL, path="/")
         if cookie_secure and COOKIE in request.cookies:
@@ -262,7 +269,8 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         room = room_store.get(code)
         return room, room.member(session(request))
 
-    account_user = install_accounts(app, accounts, guard, cookie_secure, session, matchmaking, telegram_backend)
+    account_user = install_accounts(app, accounts, guard, cookie_secure, session, matchmaking, cloud if cloud.enabled else telegram_backend)
+    install_serverless(app, cloud, room_store, session, ActionBody, guard)
 
     install_social(app, accounts, room_store, account_user, session, admit)
 
@@ -282,12 +290,12 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
 
     @app.post("/api/telegram/session")
     async def telegram_session(body: TelegramBody, request: Request, response: Response):
-        user = telegram.validate(body.init_data)
         identity = session(request, response)
+        user = cloud.consume(body.cloud_proof, identity) if cloud.enabled else telegram.validate(body.init_data)
         response.set_cookie(platform_cookie, telegram.issue(identity, user["id"]),
                             httponly=True, secure=cookie_secure,
                             samesite="none" if cookie_secure else "strict", max_age=SESSION_TTL, path="/")
-        return {"platform": "telegram", "name": user["name"], "backend": "primary"}
+        return {"platform": "telegram", "name": user["name"], "backend": "serverless" if cloud.enabled else "primary"}
 
     @app.get("/api/load-test", include_in_schema=False)
     async def load_test_status(request: Request):
@@ -314,6 +322,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
             f"frontiers_active_rooms {active_rooms}\n"
             f"frontiers_waiting_rooms {sum(room.game is None for room in room_store.rooms.values())}\n"
             f"frontiers_waiting_rooms_expired_total {room_store.expired_waiting}\n"
+            f"frontiers_serverless_moves_total {cloud.moves}\n"
             + "".join(f'frontiers_security_events_total{{event="{key}"}} {value}\n' for key,value in sorted(guard.counts.items())),
             media_type="text/plain; version=0.0.4",
         )
@@ -359,6 +368,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
         platform = (telegram.platform(identity, request.cookies.get(platform_cookie, ""))
                     if request.headers.get("x-frontiers-client") == "telegram" else "web")
         return matchmaking.start(identity, body.name, platform=platform, source=request.state.source,
+                                 telegram_id=telegram.user_id(identity, request.cookies.get(platform_cookie, "")) if platform == "telegram" else None,
                                  account_id=await account_id(request), admit=lambda: admit(request, identity, "search"))
 
     @app.get("/api/matchmaking")
@@ -400,6 +410,8 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
             return await room.broadcast(side)
 
     async def apply_action(room, side, body):
+        if room.backend == "serverless":
+            room.backend = "primary"
         action = body.model_dump(exclude={"version"}, exclude_none=True)
         if room.backend == "telegram":
             room.check_action(side)
@@ -427,7 +439,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
 
     @app.websocket("/ws/rooms/{code}")
     async def websocket_room(socket: WebSocket, code: str):
-        if not same_origin(socket.headers.get("origin"), socket.headers.get("host")):
+        if socket.headers.get("origin") != (cloud.origin or "__disabled__") and not same_origin(socket.headers.get("origin"), socket.headers.get("host")):
             await socket.close(code=1008)
             return
         try:
@@ -530,7 +542,7 @@ def create_app(store: RoomStore | None = None, secure_cookies: bool | None = Non
                               methods=["GET", "HEAD"], include_in_schema=False)
 
     app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
-    app.add_middleware(InputPolicy, resolver=resolver, guard=guard, origin=public_origin, load_token=load_token,
+    app.add_middleware(InputPolicy, resolver=resolver, guard=guard, origin=public_origin, load_token=load_token, internal_key=cloud.key,
                        hsts=cookie_secure and parsed_origin.scheme == "https",
                        max_bytes=int(os.getenv("FRONTIERS_MAX_REQUEST_BYTES", "65536")),
                        read_seconds=float(os.getenv("FRONTIERS_REQUEST_READ_SECONDS", "10")))
